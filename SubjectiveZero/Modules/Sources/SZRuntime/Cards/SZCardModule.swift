@@ -64,7 +64,6 @@ public final class SZCardModule {
         raw.hostContext = Unmanaged.passUnretained(box).toOpaque()
         raw.liveFn = szCardLive
         raw.commitFn = szCardCommit
-        raw.sizeFn = szCardSize
         raw.callFn = szCardCall
         guard let pointer = withUnsafeMutablePointer(to: &raw, { create(UnsafeMutableRawPointer($0)) }) else { return nil }
         let instance = SZCardInstance(pointer: pointer, view: view, update: update, destroy: destroy, box: box)
@@ -134,18 +133,14 @@ public struct SZCardVerbs {
     public var live: (String, [Float]) -> Void
     /// Gesture-end write (port, values): one store commit per gesture.
     public var commit: (String, [Float]) -> Void
-    /// Measured intrinsic content height in points.
-    public var size: (Double) -> Void
     /// Named host verb (tool, argsJSON) — the host allowlists per node kind.
     public var call: (String, String) -> Void
 
     public init(live: @escaping (String, [Float]) -> Void = { _, _ in },
                 commit: @escaping (String, [Float]) -> Void = { _, _ in },
-                size: @escaping (Double) -> Void = { _ in },
                 call: @escaping (String, String) -> Void = { _, _ in }) {
         self.live = live
         self.commit = commit
-        self.size = size
         self.call = call
     }
 }
@@ -176,12 +171,6 @@ private func szCardEmit(_ ctx: UnsafeMutableRawPointer?, _ port: UnsafePointer<C
 
 private let szCardLive: SZCardEmitFn = { ctx, port, values, count in szCardEmit(ctx, port, values, count, commit: false) }
 private let szCardCommit: SZCardEmitFn = { ctx, port, values, count in szCardEmit(ctx, port, values, count, commit: true) }
-
-private let szCardSize: SZCardSizeFn = { ctx, height in
-    guard let box = SZCardVerbBox.from(ctx) else { return }
-    let h = Double(height)
-    MainActor.assumeIsolated { box.verbs.size(h) }
-}
 
 private let szCardCall: SZCardCallFn = { ctx, tool, args in
     guard let box = SZCardVerbBox.from(ctx), let tool else { return }

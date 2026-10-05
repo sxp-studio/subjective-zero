@@ -83,7 +83,7 @@ their-nodes/
     node-contract.json
     Node.swift
     Node.js             optional, for browser projects
-    Card.swift          optional, a custom card
+    Card.swift          optional, the node's controls
     CARD.md             optional, what it does and the prompt that made it
   edge-detect/
 ```
@@ -394,10 +394,9 @@ A node folder has three files (four with a web version):
   serves both files. A folder with only `Node.swift` is not hidden from a browser project: it is a
   dimmed row that offers to port it (below).
 - **`CARD.md`** - prose reuse guidance + gotchas (Tier 2), short by design.
-- **`Card.swift`** *(optional, rare)* - a custom card ([GRAPH_AND_NODES.md](GRAPH_AND_NODES.md#custom-card-cardswift)),
-  copied along when the node is instantiated (`ui_add_library_node` / the palette); a contract that
-  declares a `card` block lands with the card ON (it is the node's face — corner-pin's handles over
-  the output, a controller's learn strips), a `Card.swift` without one waits in the context menu.
+- **`Card.swift`** *(optional, rare)* - the node's controls ([GRAPH_AND_NODES.md](GRAPH_AND_NODES.md#controls-cardswift)),
+  copied along when the node is instantiated (`ui_add_library_node` / the palette). The node lands
+  with its usual preview; the controls open in their own panel from the pill under the card.
   The index derives `card: true` from the file (served as "ships a card"). `corner-pin`, `grid-warp`,
   `midi.macos` and `osc-input` ship one today: library nodes get a card only when the interaction has
   no row equivalent. The two controller nodes share one card file byte-for-byte (`SZOscNodeTests`

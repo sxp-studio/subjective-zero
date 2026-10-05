@@ -1,5 +1,5 @@
-// Controller card — the shared face of every binding-source node (MIDI Input, OSC Input): learn
-// mints outputs. Press Learn → move a physical control → when it SETTLES (steady for a beat) the
+// Controller controls — the shared Controls panel of every binding-source node (MIDI Input, OSC
+// Input): learn mints outputs. Press Learn → move a physical control → when it SETTLES (steady for a beat) the
 // binding auto-commits as a new output socket on this node (settle = commit, no Bind button); the
 // user wires the socket by an ordinary canvas drag. Each learned control is a strip: label · wire
 // key · live value · bar. Renders host-pushed state ONLY — strips from snapshot truth (outputs ∩
@@ -17,7 +17,9 @@ struct ControllerCard: View {
     static let text = Color.white.opacity(0.9)
     static let dim = Color.white.opacity(0.5)
     static let faint = Color.white.opacity(0.08)
-    static let mono = Font.system(size: 9.5, design: .monospaced)
+    static let mono = Font.system(size: 12, design: .monospaced)
+    /// The strip list stops growing here; a wider panel leaves room beside it.
+    static let maxWidth: CGFloat = 560
 
     // Settle detection: the candidate must hold (same key, quiet value) this long before commit.
     static let settleSeconds: TimeInterval = 0.7
@@ -69,18 +71,21 @@ struct ControllerCard: View {
 
     var body: some View {
         let strips = strips
-        VStack(alignment: .leading, spacing: 0) {
-            // Header: Learn + the activity monitor. Learn lives up here so the footprint's row
-            // slack (the region snaps to 24 pt rows) falls under the strip list, never after a button.
-            header
-                .padding(.bottom, strips.isEmpty ? 4 : 6)
-            if strips.isEmpty {
-                emptyState
-            } else {
-                ForEach(strips) { strip in stripRow(strip) }
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 0) {
+                // Header: Learn + the activity monitor.
+                header
+                    .padding(.bottom, strips.isEmpty ? 8 : 12)
+                if strips.isEmpty {
+                    emptyState
+                } else {
+                    ForEach(strips) { strip in stripRow(strip) }
+                }
             }
+            .frame(maxWidth: Self.maxWidth, alignment: .leading)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(EdgeInsets(top: 8, leading: 10, bottom: 4, trailing: 10))
         // Every host push (~30 Hz telemetry) ticks the activity + settle machines.
         .onReceive(state.objectWillChange) { _ in tick() }
     }
@@ -99,15 +104,15 @@ struct ControllerCard: View {
             } label: {
                 HStack(spacing: 5) {
                     if armed {
-                        Circle().fill(Self.hot).frame(width: 6, height: 6).modifier(Pulse())
+                        Circle().fill(Self.hot).frame(width: 8, height: 8).modifier(Pulse())
                     } else {
-                        Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 9, weight: .semibold))
+                        Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 12, weight: .semibold))
                     }
-                    Text(armed ? "Listening…" : "Learn").font(.system(size: 10.5, weight: .semibold))
+                    Text(armed ? "Listening…" : "Learn").font(.system(size: 13, weight: .semibold))
                 }
                 .fixedSize()   // the pill never wraps or truncates — the status text yields instead
                 .foregroundStyle(armed ? Color.black.opacity(0.85) : Self.text)
-                .padding(.horizontal, 10).padding(.vertical, 4)
+                .padding(.horizontal, 14).padding(.vertical, 6)
                 .background(armed ? Self.hot : Color.white.opacity(0.1), in: Capsule())
                 .overlay(Capsule().stroke(armed ? Self.hot : Color.white.opacity(0.14), lineWidth: 1))
             }
@@ -115,11 +120,11 @@ struct ControllerCard: View {
             .layoutPriority(1)
             .help(armed ? "Cancel learn" : "Arm learn, then move a control on your device — it becomes an output socket")
             if armed {
-                Text(hint).font(.system(size: 10)).foregroundStyle(Self.hot).lineLimit(1)
+                Text(hint).font(.system(size: 12)).foregroundStyle(Self.hot).lineLimit(1)
             } else {
                 Circle()
                     .fill(active ? Self.accent : Color.white.opacity(0.18))
-                    .frame(width: 6, height: 6)
+                    .frame(width: 8, height: 8)
                     .shadow(color: active ? Self.accent.opacity(0.8) : .clear, radius: 3)
                 if let key, event.count >= 2, event[0] > 0 {
                     Text(key).font(Self.mono).foregroundStyle(active ? Self.text : Self.dim).lineLimit(1)
@@ -147,12 +152,12 @@ struct ControllerCard: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("No controls yet")
-                .font(.system(size: 11, weight: .semibold)).foregroundStyle(Self.text)
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Self.text)
             Text("Press Learn, then move a control on your device — it becomes an output socket you can wire.")
-                .font(.system(size: 10)).foregroundStyle(Self.dim)
+                .font(.system(size: 12)).foregroundStyle(Self.dim)
                 .fixedSize(horizontal: false, vertical: true)
             if let address = oscAddress {
-                Text("Point your OSC app at").font(.system(size: 10)).foregroundStyle(Self.dim)
+                Text("Point your OSC app at").font(.system(size: 12)).foregroundStyle(Self.dim)
                     .padding(.top, 4)
                 Text(address).font(Self.mono).foregroundStyle(Self.text).lineLimit(1)
                     .padding(.vertical, 2).padding(.horizontal, 6)
@@ -167,10 +172,10 @@ struct ControllerCard: View {
         let value = state.values(strip.id).first
         let normalized = value.map { strip.max == strip.min ? 0 : ($0 - strip.min) / (strip.max - strip.min) } ?? 0
         let isHovered = hovered == strip.id
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(strip.label)
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Self.text)
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Self.text)
                     .lineLimit(1)
                 if strip.label != strip.key {
                     Text(strip.key).font(Self.mono).foregroundStyle(Self.dim).lineLimit(1)
@@ -182,9 +187,9 @@ struct ControllerCard: View {
                     state.call("remove_binding", argsJSON: #"{"port":"\#(strip.id)"}"#)
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(isHovered ? Self.text : Self.dim.opacity(0.6))
-                        .frame(width: 14, height: 14)
+                        .frame(width: 20, height: 20)
                         .background(isHovered ? Self.faint : .clear, in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -197,9 +202,9 @@ struct ControllerCard: View {
                         .frame(width: max(0, geo.size.width * CGFloat(min(1, max(0, normalized)))))
                 }
             }
-            .frame(height: 4)
+            .frame(height: 6)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
         .contentShape(Rectangle())
         .onHover { hovered = $0 ? strip.id : (hovered == strip.id ? nil : hovered) }
     }

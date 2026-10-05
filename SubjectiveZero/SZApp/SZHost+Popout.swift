@@ -11,9 +11,9 @@ import SZCore
 import SZUI
 
 extension SZHost {
-    /// The kinds that offer the pop-out affordance — the one viewport-specific gate in the whole
-    /// mechanism (everything else is generic over panels).
-    static let popoutAllowedKinds: Set<SZPanelKind> = [.viewport]
+    /// The kinds that offer the pop-out affordance (everything else in the mechanism is generic
+    /// over panels).
+    static let popoutAllowedKinds: Set<SZPanelKind> = [.viewport, .controls]
 
     /// Pop-out gate for the header button / menu / MCP: the kind allows it, the panel is actually
     /// a tile right now, and it isn't the last one (an empty main window would break the container
@@ -31,7 +31,7 @@ extension SZHost {
     /// Clone gate for the header button / menu: the kind is cloneable and a free instance exists
     /// (popped-out instances count as taken — their identities must never be reallocated).
     func canClonePanel(_ id: SZPanelID) -> Bool {
-        guard id.kind.maxInstances > 1, panelLayout.contains(id), !isPinnedViewport(id) else { return false }
+        guard id.kind.isCloneable, panelLayout.contains(id), !isPinnedViewport(id) else { return false }
         let taken = panelLayout.presentIDs.union(poppedOutPanels.keys).filter { $0.kind == id.kind }
         return taken.count < id.kind.maxInstances
     }
@@ -122,6 +122,7 @@ extension SZHost {
         popoutManager.closePopout(id: id, reason: .panelClosed)
         persistAppState()
         syncViewportDriver()
+        forgetControlsPanel(id)
     }
 
     func isPoppedOut(_ id: SZPanelID) -> Bool { poppedOutPanels[id] != nil }

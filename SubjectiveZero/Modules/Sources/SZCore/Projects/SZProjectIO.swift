@@ -145,7 +145,7 @@ public enum SZProjectIO {
         nodeFolderURL(projectURL: projectURL, nodeID: nodeID).appending(path: target.sourceFileName)
     }
 
-    /// The on-disk path of a node's optional `Card.swift` (its custom card), beside `Node.swift`.
+    /// The on-disk path of a node's optional `Card.swift` (its controls), beside `Node.swift`.
     public static func cardSourceURL(projectURL: URL, nodeID: SZNodeID) -> URL {
         nodeFolderURL(projectURL: projectURL, nodeID: nodeID).appending(path: "Card.swift")
     }

@@ -25,7 +25,7 @@
     { "name": "output", "type": "texture", "display": true }
   ],
   "card": {
-    "cols": 10, "rows": 8, "backdrop": "output",
+    "backdrop": "output", "overscan": 0.25,
     "plumbing": ["p00", "p01", "p02", "p03", "p10", "p11", "p12", "p13",
                  "p20", "p21", "p22", "p23", "p30", "p31", "p32", "p33"]
   }

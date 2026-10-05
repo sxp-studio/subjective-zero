@@ -14,7 +14,7 @@ extension SZHostBridge {
         [
             tool("debug_get_build_errors", "Return the most recent node build errors, or (none)."),
             tool("debug_snapshot_state", "Return the live project graph as JSON."),
-            tool("debug_card_mount", "A node's custom-card mount as JSON: {state: unmounted|loading|ready|failed, generation, warning, error, hasSource, backdrop}.",
+            tool("debug_card_mount", "A node's controls mount (its Card.swift, mounted while its Controls panel is open) as JSON: {state: unmounted|loading|ready|failed, warning, error, hasSource, backdrop}.",
                  properties: ["node": ["type": "string", "description": "node id (UUID)"]]),
             tool("debug_chat_transcript", "Return a chat transcript as JSON — role/text/thinking plus, where present, timestamp/duration/usage/breakdown/generation per message (`generation` is the turn's envelope — provider/model/effort/fast and which routing rule picked it). A finished build carries `receipt` {label, outcome: end|stopped|declined|failed, detail?} and `graphRunID` — read those rather than parsing the text.",
                  properties: ["scope": ["type": "string", "description": "a node uuid, or \"director\" (default)"]]),

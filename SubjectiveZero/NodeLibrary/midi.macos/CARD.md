@@ -16,10 +16,10 @@ permission involved (CoreMIDI is not TCC-gated), no DSP, no routing logic beyond
 - **Learn:** `lastEvent` (float2 `[seq, value01]`) + `lastKey` (string, the key above) — `seq`
   increments on every CC received, bound or not. An observer that snapshots `seq`, asks the user
   to wiggle a knob, and watches for the advance knows exactly which control the hand is on. The
-  host's binding-learn layer (`binding_*` tools, the card's Learn button) is built on exactly this;
+  host's binding-learn layer (`binding_*` tools, the Controls panel's Learn button) is built on exactly this;
   any node with a `mappings` string input + `lastKey` string output is a binding source.
-- **Card:** `Card.swift` — a Learn button, one strip per binding (label · key · live bar · ✕),
-  the newest event's key. Mounted by default (the contract declares `card`).
+- **Controls:** `Card.swift`, shown in the node's Controls panel — a Learn button, one strip per
+  binding (label · key · live bar · ✕), the newest event's key.
 - **Inputs (live):** `source` — dynamic dropdown of MIDI sources (by stable unique id; "All
   sources" default). Hot-plug and virtual sources are picked up via the CoreMIDI setup-change
   notification; selection switches reconnect live. `mappings` — the binding table (see above);

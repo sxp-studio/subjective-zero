@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// `applyNodeBody` — the ONE resolve+apply path for a node card's body (MCP `ui_set_node_body`, the
-// context-menu card toggle, auto-size, the failed chip). Pins the
-// validation each mode carries and that a `.custom` body is refused without a `Card.swift` on disk
-// (geometry never reserves a region nothing can fill). The mounted-card path itself needs a
-// project on disk + swiftc, so it's exercised by the live drive, not here.
+// `applyNodeBody` — the one resolve+apply path for a node card's body (MCP `ui_set_node_body`, the
+// photo toggle, the plugs fold). Pins the validation each mode carries.
 import Foundation
 import Testing
 import SZCore
@@ -68,8 +65,7 @@ struct SZHostNodeBodyTests {
         #expect(SZNodeLayout.cardRect(of: reopened, previewsEnabled: host.livePreviews).minY == topBefore)
     }
 
-    /// The card host re-applies `.custom` with fresh rows all session long (auto-size, backdrop
-    /// aspect). A fold must survive that, or a card would silently unfold while it settles.
+    /// A preview retarget re-applies the body. A fold must survive that.
     @Test func foldSurvivesAReapply() throws {
         let node = textureNode()
         let host = host(with: node)
@@ -81,8 +77,8 @@ struct SZHostNodeBodyTests {
         #expect(try host.applyNodeBody(node: node.id, mode: .preview, plugs: true).plugs == true)
     }
 
-    /// Nothing but the toggle may invent a fold. Auto-size and preview retargets re-apply bodies all
-    /// session long; if any of them defaulted `plugs` to false, cards would fold themselves on load.
+    /// Nothing but the toggle may invent a fold. A preview retarget re-applies the body; if it
+    /// defaulted `plugs` to false, cards would fold themselves.
     @Test func aReapplyNeverInventsAFold() throws {
         let node = textureNode()
         let host = host(with: node)
@@ -96,7 +92,7 @@ struct SZHostNodeBodyTests {
     }
 
     @Test func aCardWithNoBodyRefusesToFold() {
-        // No texture output and no card: nothing to show in place of the rows.
+        // No texture output: nothing to show in place of the rows.
         let node = SZNode(kind: .generated, title: "Add",
                           contract: SZNodeContract(title: "Add", sfSymbol: "s", summary: "",
                                                    inputs: [SZPort(name: "a", type: .float)],
@@ -104,17 +100,6 @@ struct SZHostNodeBodyTests {
                           position: SZPoint(x: 0, y: 0))
         let host = host(with: node)
         #expect(host.toggleNodePlugs(node: node.id) == nil)
-        #expect(host.store.project?.graph.node(id: node.id)?.body == nil)
-    }
-
-    @Test func customNeedsACardSourceOnDisk() {
-        let node = textureNode()
-        let host = host(with: node)
-        // No project folder → no Card.swift → refused, and the body is left untouched.
-        #expect(!host.nodeHasCardSource(node.id))
-        #expect(throws: SZHost.NodeBodyError.self) {
-            try host.applyNodeBody(node: node.id, mode: .custom)
-        }
         #expect(host.store.project?.graph.node(id: node.id)?.body == nil)
     }
 

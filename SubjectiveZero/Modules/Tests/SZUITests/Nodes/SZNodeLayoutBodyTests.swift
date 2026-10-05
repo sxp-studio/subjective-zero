@@ -1,160 +1,119 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Custom-card body geometry: the card is a REGION between header and rows (like the preview); the
-// generated port rows stay, minus the plumbing inputs the card owns; the region's footprint comes
-// from the committed cols/rows (else the contract's `card` hints); a backdrop card's rows are
-// what `backdropRows` computes for the render aspect (the host commits them through auto-size).
+// A node with controls (a `Card.swift`, shown in its Controls panel) on the canvas: the card is an
+// ordinary one — preview, generated rows — minus the plumbing inputs its controls own; a wire into
+// a plumbing input lands on the body's edge. Plus the backdrop rect the panel and the controls share.
 // The Live Previews gate reaches layout as an argument; these assertions are written with it on.
 import CoreGraphics
+import Foundation
 import Testing
 @testable import SZUI
 import SZCore
 
-private func customNode(rows: Int? = nil, cols: Int? = nil, pinned: Bool? = nil,
-                        inputs: [SZPort] = [SZPort(name: "value", type: .float)],
-                        outputs: [SZPort] = [SZPort(name: "out", type: .float)],
-                        hints: SZCardHints? = nil) -> SZNode {
+/// corner-pin's shape: a texture in/out with a backdrop, four corners the controls own.
+private func cornerPinNode(body: SZNodeBody? = nil) -> SZNode {
     SZNode(kind: .generated, title: "T",
-           contract: SZNodeContract(title: "T", sfSymbol: "s", summary: "", inputs: inputs, outputs: outputs,
-                                    card: hints),
-           position: SZPoint(x: 0, y: 0),
-           body: SZNodeBody(mode: .custom, custom: SZCustomCardRef(cols: cols, rows: rows, pinned: pinned)))
+           contract: SZNodeContract(
+            title: "T", sfSymbol: "s", summary: "",
+            inputs: [SZPort(name: "input", type: .texture)] + ["tl", "tr", "br", "bl"].map { SZPort(name: $0, type: .float2) },
+            outputs: [SZPort(name: "output", type: .texture, display: true)],
+            card: SZCardHints(backdrop: "output", plumbing: ["tl", "tr", "br", "bl"])),
+           position: SZPoint(x: 0, y: 0), body: body)
 }
 
-/// corner-pin's shape: a texture in/out with a backdrop, four card-owned corners.
-private func cornerPinNode(pinned: Bool? = nil, rows: Int? = nil) -> SZNode {
-    customNode(rows: rows, pinned: pinned,
-               inputs: [SZPort(name: "input", type: .texture)] + ["tl", "tr", "br", "bl"].map { SZPort(name: $0, type: .float2) },
-               outputs: [SZPort(name: "output", type: .texture, display: true)],
-               hints: SZCardHints(cols: 12, rows: 8, backdrop: "output", plumbing: ["tl", "tr", "br", "bl"]))
+/// A controller's shape: no texture, one input its controls own.
+private func controllerNode() -> SZNode {
+    SZNode(kind: .generated, title: "T",
+           contract: SZNodeContract(
+            title: "T", sfSymbol: "s", summary: "",
+            inputs: [SZPort(name: "source", type: .enumeration), SZPort(name: "mappings", type: .string)],
+            outputs: [SZPort(name: "lastKey", type: .string)],
+            card: SZCardHints(plumbing: ["mappings"])),
+           position: SZPoint(x: 0, y: 0))
 }
 
 private let on = SZLayoutProbe(previewsEnabled: true)
 
-@Suite struct SZNodeLayoutCustomBodyTests {
+@Suite struct SZNodeLayoutControlsTests {
 
-    @Test func customCardIsARegionAboveTheGeneratedRows() {
-        // 8-row region → header 40 + region 192 + top pad 4 + 2 rows (value, out) 48 + bottom pad 4 = 288.
-        let node = customNode()
-        #expect(SZNodeLayout.customInset(of: node) == 192)
-        #expect(on.height(of: node) == 288)
-        // Rows still count: more ports, taller card (the region doesn't swallow them).
-        var many = customNode()
-        many.contract?.inputs += (0..<2).map { SZPort(name: "p\($0)", type: .float) }
-        #expect(on.height(of: many) == CGFloat(288 + 48))
-        // Grid invariant: height is a multiple of the pitch.
-        #expect(on.height(of: node).truncatingRemainder(dividingBy: SZNodeLayout.gridPitch) == 0)
-        // Rows sit BELOW the region: first row center = top + header + region + pad + 12.
-        #expect(on.rowCenterY(of: node, row: 0) == CGFloat(-144 + 40 + 192 + 4 + 12))
-    }
-
-    @Test func customRowsClampToTheSharedBounds() {
-        #expect(SZNodeLayout.customRows(of: customNode(rows: 5)) == 5)
-        #expect(SZNodeLayout.customRows(of: customNode(rows: 1)) == 2)     // floor
-        #expect(SZNodeLayout.customRows(of: customNode(rows: 99)) == 24)   // ceiling
-        // A non-custom node has no custom rows.
-        var plain = customNode(); plain.body = nil
-        #expect(SZNodeLayout.customRows(of: plain) == nil)
-    }
-
-    @Test func customWidthIsAtLeastTheDeclaredColsAndStillFitsTheRows() {
-        #expect(SZNodeLayout.width(of: customNode()) == CGFloat(9 * 24))            // default 9 cells
-        #expect(SZNodeLayout.width(of: customNode(cols: 10)) == 240)
-        #expect(SZNodeLayout.width(of: customNode(cols: 2)) == CGFloat(9 * 24))     // floor 6, but the base width wins
-        #expect(SZNodeLayout.width(of: customNode(cols: 20)) == CGFloat(20 * 24))   // beyond the content cap
-        #expect(SZNodeLayout.width(of: customNode(cols: 99)) == CGFloat(24 * 24))   // ceiling
-    }
-
-    @Test func contractHintsSeedTheFootprintUntilTheBodyCommitsOne() {
-        let hinted = customNode(hints: SZCardHints(cols: 12, rows: 6))
-        #expect(SZNodeLayout.width(of: hinted) == CGFloat(12 * 24))
-        #expect(SZNodeLayout.customRows(of: hinted) == 6)
-        let committed = customNode(rows: 10, cols: 8, hints: SZCardHints(cols: 12, rows: 6))
-        #expect(SZNodeLayout.width(of: committed) == CGFloat(9 * 24))   // 8 < base 9 cells
-        #expect(SZNodeLayout.customRows(of: committed) == 10)
-        #expect(SZNodeLayout.customRows(of: customNode(hints: SZCardHints(rows: 99))) == 24)
-    }
-
-    @Test func plumbingInputsHaveNoRowAndNoSocketWhileTheCardShows() {
+    @Test func aNodeWithControlsShowsTheDefaultPreview() {
         let node = cornerPinNode()
-        #expect(SZNodeLayout.isPlumbing(node, port: "tl"))
-        #expect(!SZNodeLayout.isPlumbing(node, port: "input"))
-        #expect(SZNodeLayout.rowInputs(of: node).map(\.name) == ["input"])
-        // Sockets: flow in/out + `input` + `output` only.
-        let data = on.sockets(of: node).filter { $0.kind == .data }
-        #expect(data.map(\.port) == ["input", "output"])
-        // The `input` row is the first (and only) input row; `output` follows it.
-        #expect(on.socketOffset(of: node, side: .input, kind: .data, port: "input").y
-                == on.rowCenterY(of: node, row: 0))
-        #expect(on.socketOffset(of: node, side: .output, kind: .data, port: "output").y
-                == on.rowCenterY(of: node, row: 1))
-        // A stray edge to a plumbing port lands on the region's edge, mid-height (never the flow dot).
-        let stray = on.socketOffset(of: node, side: .input, kind: .data, port: "br")
-        #expect(stray.y == -on.height(of: node) / 2 + 40 + SZNodeLayout.customInset(of: node) / 2)
-        // Rows shown again (body none) → nothing is plumbing; every port has its row + dot.
-        var rows = node; rows.body = SZNodeBody(mode: .none)
-        #expect(!SZNodeLayout.isPlumbing(rows, port: "tl"))
-        #expect(on.sockets(of: rows).filter { $0.kind == .data && $0.side == .input }.count == 5)
+        #expect(node.effectiveBodyMode == .preview)
+        #expect(node.effectivePreviewPort == "output")
+        // header 40 + preview 144 + top pad 4 + 2 rows (input, output) 48 + bottom pad 4 = 240.
+        #expect(on.height(of: node) == 240)
+        #expect(SZNodeLayout.width(of: node) == SZNodeLayout.width)
+        // No texture output → no body region at all: header 40 + pads 8 + 2 rows 48 = 96.
+        #expect(controllerNode().effectiveBodyMode == SZNodeBodyMode.none)
+        #expect(on.height(of: controllerNode()) == 96)
     }
 
-    @Test func backdropRowsFollowTheRenderAspect() {
-        // Declared 12 cols: the 272-wide image at 16:10 is 170 tall → 170 + 42 chrome = 212 → 9 rows
-        // (nearest); the card keeps its 12-cell width. Until the host commits those rows the region
-        // is the hint's 8.
+    @Test func plumbingInputsHaveNoRowAndNoSocketWhateverTheBody() {
+        for body in [nil, SZNodeBody(mode: .none), SZNodeBody(mode: .preview)] {
+            let node = cornerPinNode(body: body)
+            #expect(SZNodeLayout.isPlumbing(node, port: "tl"))
+            #expect(!SZNodeLayout.isPlumbing(node, port: "input"))
+            #expect(SZNodeLayout.rowInputs(of: node).map(\.name) == ["input"])
+            // Sockets: flow in/out + `input` + `output` only.
+            #expect(on.sockets(of: node).filter { $0.kind == .data }.map(\.port) == ["input", "output"])
+            #expect(on.socketOffset(of: node, side: .input, kind: .data, port: "input").y
+                    == on.rowCenterY(of: node, row: 0))
+            #expect(on.socketOffset(of: node, side: .output, kind: .data, port: "output").y
+                    == on.rowCenterY(of: node, row: 1))
+        }
+        #expect(SZNodeLayout.rowInputs(of: controllerNode()).map(\.name) == ["source"])
+    }
+
+    @Test func wiredPlumbingInputsSpreadDownTheBodyEdge() {
         let node = cornerPinNode()
-        #expect(SZNodeLayout.customRows(of: node) == 8)
-        #expect(SZNodeLayout.backdropRows(of: node, renderAspect: 1.6) == 9)
-        #expect(SZNodeLayout.width(of: node) == CGFloat(12 * 24))
-        let body = CGSize(width: 288, height: 9 * SZNodeLayout.gridPitch)
-        let rect = SZNodeLayout.customBackdropRect(body: body, render: CGSize(width: 1600, height: 1000))!
-        #expect(rect == CGRect(x: 8, y: 8, width: 272, height: 170))
-        // A wide render shrinks the region (no letterbox band); a tall one grows it (clamped at 24).
-        #expect(SZNodeLayout.backdropRows(of: node, renderAspect: 3.5) == 5)   // 78 tall → 120 → 5 rows
-        let wide = SZNodeLayout.customBackdropRect(body: CGSize(width: 288, height: 120), render: CGSize(width: 3500, height: 1000))!
-        #expect(wide == CGRect(x: 8, y: 8, width: 272, height: 77))
-        #expect(SZNodeLayout.backdropRows(of: node, renderAspect: 0.5) == 24)  // 544 tall → clamped
-        // Committed rows win over the hint (what the host's auto-size lands).
-        #expect(SZNodeLayout.customRows(of: cornerPinNode(rows: 5)) == 5)
+        let top = -on.height(of: node) / 2 + SZNodeLayout.headerHeight
+        // Four plumbing ports over the 144pt preview: fifths of it, in contract order.
+        let ys = ["tl", "tr", "br", "bl"].map { on.socketOffset(of: node, side: .input, kind: .data, port: $0).y }
+        #expect(ys == [1, 2, 3, 4].map { top + 144 * CGFloat($0) / 5 })
+        #expect(Set(ys).count == 4)
+        // They stay connectable, so MCP and a wire in flight can still reach them.
+        #expect(SZGraphCanvasModel.connectableSockets(of: node, previewsEnabled: true)
+            .contains { $0.port == "br" && $0.side == .input })
     }
 
-    @Test func backdropRectSitsOnTheTopMarginWithTheFooterBelow() {
-        // 288×216 body (9 rows), 8pt margins + 8pt gap + 20pt footer + 6pt bottom → 272×174 for the
-        // image; 16:10 fits width-first: 272×170 at (8, 8); the footer band sits at the bottom.
-        let rect = SZNodeLayout.customBackdropRect(body: CGSize(width: 288, height: 216),
+    @Test func backdropPortComesFromTheContractHint() {
+        #expect(cornerPinNode().controlsBackdropPort == "output")
+        #expect(controllerNode().controlsBackdropPort == nil)
+        // The backdrop is the controls' business: hiding the card's preview does not lose it.
+        #expect(cornerPinNode(body: SZNodeBody(mode: .none)).controlsBackdropPort == "output")
+        // A hint naming a non-texture (or vanished) port degrades to none.
+        var node = cornerPinNode()
+        node.contract?.card?.backdrop = "tl"
+        #expect(node.controlsBackdropPort == nil)
+        node.contract?.card?.backdrop = "ghost"
+        #expect(node.controlsBackdropPort == nil)
+    }
+
+    @Test func backdropRectIsCenteredAboveTheFooter() {
+        // 640×480 panel, 16pt margins + 10pt gap + 28pt footer + 10pt bottom → 608×416 for the
+        // image; 16:10 fits width-first: 608×380, centered in the 416: y = 16 + 18.
+        let rect = SZNodeLayout.controlsBackdropRect(body: CGSize(width: 640, height: 480),
                                                    render: CGSize(width: 1280, height: 800))
-        #expect(rect == CGRect(x: 8, y: 8, width: 272, height: 170))
-        #expect(rect!.maxY + SZNodeLayout.backdropChrome - SZNodeLayout.backdropMargin <= 216)
-        // A tall render fits height-first and centers horizontally.
-        let tall = SZNodeLayout.customBackdropRect(body: CGSize(width: 288, height: 216),
+        #expect(rect == CGRect(x: 16, y: 34, width: 608, height: 380))
+        #expect(rect!.maxY + SZNodeLayout.backdropChrome - SZNodeLayout.backdropMargin <= 480)
+        // Overscan 0.25 leaves a quarter of the picture clear on every side: the picture is
+        // 1/1.5 of the plain fit, 405×253, still centered.
+        let roomy = SZNodeLayout.controlsBackdropRect(body: CGSize(width: 640, height: 480),
+                                                    render: CGSize(width: 1280, height: 800), overscan: 0.25)
+        #expect(roomy == CGRect(x: 118, y: 98, width: 405, height: 253))
+        // A tall render fits height-first and centers horizontally; it fills the height.
+        let tall = SZNodeLayout.controlsBackdropRect(body: CGSize(width: 640, height: 480),
                                                    render: CGSize(width: 800, height: 1600))
-        #expect(tall == CGRect(x: 101, y: 8, width: 87, height: 174))
+        #expect(tall == CGRect(x: 216, y: 16, width: 208, height: 416))
         // Degenerate sizes yield no backdrop instead of a zero/negative rect.
-        #expect(SZNodeLayout.customBackdropRect(body: CGSize(width: 10, height: 10), render: CGSize(width: 1, height: 1)) == nil)
-        #expect(SZNodeLayout.customBackdropRect(body: CGSize(width: 288, height: 192), render: .zero) == nil)
+        #expect(SZNodeLayout.controlsBackdropRect(body: CGSize(width: 20, height: 20), render: CGSize(width: 1, height: 1)) == nil)
+        #expect(SZNodeLayout.controlsBackdropRect(body: .zero, render: CGSize(width: 1, height: 1)) == nil)
+        #expect(SZNodeLayout.controlsBackdropRect(body: CGSize(width: 640, height: 480), render: .zero) == nil)
     }
 
-    @Test func flowSocketsKeepRidingTheHeader() {
-        let node = customNode(rows: 8)
-        let flow = on.socketOffset(of: node, side: .input, kind: .flow, port: "in")
-        #expect(flow.y == -on.height(of: node) / 2 + SZNodeLayout.headerHeight / 2)
-    }
-
-    @Test func effectiveCustomIsTheModeAloneAndNeedsNoTexture() {
-        var node = customNode()
-        #expect(node.effectiveBodyMode == .custom)
-        node.body = SZNodeBody(mode: .custom)          // no committed footprint → still custom (defaults)
-        #expect(node.effectiveBodyMode == .custom)
-        // Custom does NOT require a texture output (a knob card drives a float).
-        #expect(customNode().contract?.outputs.contains { $0.type == .texture } == false)
-    }
-
-    @Test func customBackdropPortComesFromTheContractHint() {
-        let outputs = [SZPort(name: "output", type: .texture, display: true), SZPort(name: "level", type: .float)]
-        // No hint → no thumb streams for a custom body, even with a texture output.
-        #expect(customNode(outputs: outputs).effectivePreviewPort == nil)
-        // A hint naming a texture output → that port streams under the card.
-        #expect(customNode(outputs: outputs, hints: SZCardHints(backdrop: "output")).effectivePreviewPort == "output")
-        // A hint naming a non-texture (or vanished) port degrades to none — never a blank region.
-        #expect(customNode(outputs: outputs, hints: SZCardHints(backdrop: "level")).effectivePreviewPort == nil)
-        #expect(customNode(outputs: outputs, hints: SZCardHints(backdrop: "ghost")).effectivePreviewPort == nil)
+    @Test func aBodySavedAsCustomReadsAsTheDefault() throws {
+        // Projects saved while controls lived on the card still open.
+        let json = Data(#"{"mode":"custom","custom":{"rows":9},"plugs":false}"#.utf8)
+        let body = try JSONDecoder().decode(SZNodeBody.self, from: json)
+        #expect(body == SZNodeBody(mode: .preview, plugs: false))
     }
 }

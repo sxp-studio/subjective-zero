@@ -12,5 +12,5 @@
   "outputs": [
     { "name": "output", "type": "texture", "display": true }
   ],
-  "card": { "cols": 10, "rows": 8, "backdrop": "output", "plumbing": ["tl", "tr", "br", "bl"] }
+  "card": { "backdrop": "output", "overscan": 0.25, "plumbing": ["tl", "tr", "br", "bl"] }
 }

@@ -196,7 +196,7 @@ small value types passed by the scheduler.
   `Contents/PlugIns`. `SZStepRuntime` maps a bundled artifact whose name matches the scheduled
   source instead of compiling; an edited step misses and compiles as before.
 
-## Custom cards
+## Controls
 
 The runtime compiles three kinds of plugin with the one toolchain (`SZToolchain`: swiftc → dylib →
 ad-hoc codesign, unique module names, `SZMappedDylib` for the dlopen motion) and the same shape -
@@ -206,18 +206,19 @@ each plugin) that gives the author an ergonomic surface:
 ```
 SZRuntime/Nodes/   SZNodeABI · SZNodeKit · SZLoader        Node.swift  - the render graph
 SZRuntime/Steps/   SZStepABI · SZStepKit · SZStepLoader    Step.swift  - agent-graph decision steps
-SZRuntime/Cards/   SZCardABI · SZCardKit · SZCardModule    Card.swift  - a node's custom card (UI)
+SZRuntime/Cards/   SZCardABI · SZCardKit · SZCardModule    Card.swift  - a node's controls (UI)
 ```
 
 A card module exports five symbols (`SZCardAPIVersion/Create/View/Update/Destroy`); the host owns a
-`SZCardHostRaw` (verbs `live`/`commit`, auto-size) and pushes two JSON channels in - `state` (the
+`SZCardHostRaw` (verbs `live`/`commit`/`call`) and pushes two JSON channels in - `state` (the
 node's scoped snapshot) and `telemetry` (its float/floatArray outputs, lossy). The kit's
 `SZCardState` is an `ObservableObject` the author's SwiftUI view reads; the entry point is
-`enum SZCardMain { static func make(_ state: SZCardState) -> AnyView }`. One dylib can host N
-instances (a future card panel mounts a second one). Cards hot-reload per file like nodes;
-a red compile keeps the last good instance mounted (keep-last-good) and surfaces the log. Card
-and step dylibs are **never dlclose'd** (Darwin pins Swift metadata); each build is a fresh module,
-and swiftc invocations are throttled by one gate shared with steps.
+`enum SZCardMain { static func make(_ state: SZCardState) -> AnyView }`. The app's
+`SZCardHostController` mounts one module and one instance per node that has a `Card.swift`, at
+project load, and the node's Controls panel shows that instance's view. Cards hot-reload per file like nodes; a red compile keeps
+the last good instance mounted (keep-last-good) and surfaces the log. Card and step dylibs are
+**never dlclose'd** (Darwin pins Swift metadata); each build is a fresh module, and swiftc
+invocations are throttled by one gate shared with steps.
 
 ## Web runtime
 

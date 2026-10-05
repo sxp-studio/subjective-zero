@@ -52,7 +52,7 @@ public struct SZNodeEditorPanel: View {
     private let showMiniMap: Bool                 // host-owned pref (Graph menu); the corner overview map
     private let livePreviews: Bool                // host-owned pref (Graph menu); card geometry derives from it
     private let previewFrames: SZNodePreviewFrames?   // host-owned per-node thumb boxes (stable refs)
-    private let cardProvider: (any SZCustomCardProvider)?   // host-owned custom-card mounts (stable ref)
+    private let controlsProvider: (any SZControlsProvider)?   // host-owned custom-card mounts (stable ref)
     private let onTogglePreview: (SZNodeID, String) -> Void
     private let onTogglePlugs: (SZNodeID) -> Void   // fold/unfold a card's port rows (card pill + menu)
     /// Debounced visible-node reports for the host's preview watch-set culling (the camera is
@@ -173,7 +173,7 @@ public struct SZNodeEditorPanel: View {
                 showMiniMap: Bool = true,
                 livePreviews: Bool,
                 previewFrames: SZNodePreviewFrames? = nil,
-                cardProvider: (any SZCustomCardProvider)? = nil,
+                controlsProvider: (any SZControlsProvider)? = nil,
                 onVisibleNodesChanged: ((Set<SZNodeID>) -> Void)? = nil,
                 cameraCommand: SZCameraCommand? = nil,
                 selectedNodeID: Binding<SZNodeID?>,
@@ -238,7 +238,7 @@ public struct SZNodeEditorPanel: View {
         self.showMiniMap = showMiniMap
         self.livePreviews = livePreviews
         self.previewFrames = previewFrames
-        self.cardProvider = cardProvider
+        self.controlsProvider = controlsProvider
         self.onVisibleNodesChanged = onVisibleNodesChanged
         self.cameraCommand = cameraCommand
         self._selectedNodeID = selectedNodeID
@@ -844,19 +844,17 @@ public struct SZNodeEditorPanel: View {
             if node.kind == .generated {
                 actions.append(SZContextAction(kind: .openSource(id), label: "Open Node.swift",
                                                sfSymbol: "curlybraces"))
-                // A node that ships a Card.swift can flip between its custom card and plain rows —
-                // an explicit body commit either way; the file on disk is never touched — and open
-                // the card's source (saving hot-reloads it). A node without one can start a card
-                // from the starter template.
-                if let cardProvider, cardProvider.hasCardSource(for: id) {
-                    let showing = node.effectiveBodyMode == .custom
-                    actions.append(SZContextAction(kind: .toggleCard(id, on: !showing),
-                                                   label: showing ? "Hide Custom Card" : "Show Custom Card",
-                                                   sfSymbol: showing ? "list.bullet.rectangle" : "rectangle.inset.filled"))
+                // A node that ships a Card.swift has controls: open or close their panel, and open
+                // the source (saving hot-reloads it). A node without one can start from the template.
+                if let controlsProvider, controlsProvider.hasCardSource(for: id) {
+                    let open = controlsProvider.controlsOpen(for: id)
+                    actions.append(SZContextAction(kind: .toggleControls(id, on: !open),
+                                                   label: open ? "Close Controls" : "Open Controls",
+                                                   sfSymbol: "slider.horizontal.3"))
                     actions.append(SZContextAction(kind: .openCard(id), label: "Open Card.swift",
                                                    sfSymbol: "rectangle.and.pencil.and.ellipsis"))
-                } else if cardProvider != nil {
-                    actions.append(SZContextAction(kind: .newCard(id), label: "New Custom Card…",
+                } else if controlsProvider != nil {
+                    actions.append(SZContextAction(kind: .newControls(id), label: "New Controls…",
                                                    sfSymbol: "rectangle.badge.plus"))
                 }
                 // Only offered when the card has a body to show in place of its rows.
@@ -897,9 +895,9 @@ public struct SZNodeEditorPanel: View {
         case .mentionInChat(let id): onMentionNodeInChat(id)
         case .openSource(let id): onOpenNodeSource(id)
         case .addNode: if let anchor { addPromptNode(atScreen: anchor) }
-        case .toggleCard(let id, let on): cardProvider?.setCardShown(node: id, on)
-        case .openCard(let id): cardProvider?.openCardSource(node: id)
-        case .newCard(let id): cardProvider?.createCard(node: id)
+        case .toggleControls(let id, let on): controlsProvider?.setControlsOpen(node: id, on)
+        case .openCard(let id): controlsProvider?.openCardSource(node: id)
+        case .newControls(let id): controlsProvider?.createCard(node: id)
         case .togglePlugs(let id, _): withAnimation(SZCardFold.animation) { onTogglePlugs(id) }
         case .addFromLibrary:
             if let anchor {
@@ -1000,7 +998,7 @@ public struct SZNodeEditorPanel: View {
             zoomedOut: zoomedOut,
             wireRevealNodeIDs: wireRevealNodeIDs,
             previewFrames: previewFrames,
-            cardProvider: cardProvider,
+            controlsProvider: controlsProvider,
             onSelectNode: { selectNode($0, additive: $1) },
             onSelectConnection: { id in
                 selectedConnectionID = id
@@ -1102,10 +1100,9 @@ public struct SZNodeEditorPanel: View {
             fieldFocus: $ghostFieldFocus,
             previewsEnabled: livePreviews,
             tier: SZNodeLayout.tier(of: node, zoomedOut: zoomedOut, previewsEnabled: livePreviews),
-            // The same stable box as the resting card — a dragged card keeps its live thumb (and
-            // its mounted custom card).
+            // The same stable box as the resting card — a dragged card keeps its live thumb.
             previewFrame: previewFrames?.frame(for: node.id),
-            cardProvider: cardProvider,
+            controlsProvider: controlsProvider,
             optionsFor: { port in optionsFor(node.id, port) })
     }
 

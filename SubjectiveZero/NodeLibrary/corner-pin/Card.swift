@@ -1,8 +1,8 @@
-// Corner Pin card — four draggable corner handles over the node's live output. The host draws
-// the output thumbnail under the card (contract `card.backdrop`); `state.backdrop` is that
-// rect in card-body points, so a handle at normalized corner (x, y) sits at
+// Corner Pin controls — four draggable corner handles over the node's live output, shown in the
+// node's Controls panel. The host draws the output under them (contract `card.backdrop`);
+// `state.backdrop` is that rect in panel points, so a handle at normalized corner (x, y) sits at
 // backdrop.origin + (x·w, y·h) and a drag maps straight back to normalized coordinates. The band
-// below the thumb (the host leaves a footer) carries a readout of the corner in hand and Reset.
+// below the picture (the host leaves a footer) carries a readout of the corner in hand and Reset.
 //
 // Gesture contract: `state.live(port, [x, y])` on every drag tick (the render follows the hand),
 // ONE `state.commit(port, [x, y])` on release (the value persists). Handles show the committed
@@ -17,13 +17,13 @@ struct CornerPinCard: View {
     @State private var focused: String = "tl"
 
     private static let ports = ["tl", "tr", "br", "bl"]
-    private static let handleRadius: CGFloat = 6
+    private static let handleRadius: CGFloat = 10
     private static let range: ClosedRange<CGFloat> = -0.25...1.25
     private static let accent = Color(red: 0.4, green: 0.78, blue: 1.0)
     private static let dim = Color(white: 0.5)
 
     var body: some View {
-        let body = state.bodySize ?? CGSize(width: 288, height: 192)
+        let body = state.bodySize ?? CGSize(width: 480, height: 360)
         let frame = state.backdrop ?? fallbackFrame(body)
         let corners = Self.ports.map { port in (port, position(of: port, in: frame)) }
         ZStack(alignment: .topLeading) {
@@ -34,7 +34,7 @@ struct CornerPinCard: View {
                 for (_, point) in corners.dropFirst() { path.addLine(to: point) }
                 path.closeSubpath()
             }
-            .stroke(Self.accent.opacity(0.85), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            .stroke(Self.accent.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
             .allowsHitTesting(false)
             ForEach(corners, id: \.0) { port, point in
                 handle(port: port).position(point)
@@ -52,15 +52,15 @@ struct CornerPinCard: View {
         return HStack(spacing: 8) {
             if unwired {
                 Image(systemName: "cable.connector.slash")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                 Text("wire a texture into input")
-                    .font(.system(size: 9))
+                    .font(.system(size: 12))
             } else {
                 Text(focused.uppercased())
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Self.accent)
                 Text(String(format: "%.3f  %.3f", n.x, n.y))
-                    .font(.system(size: 9, design: .monospaced))
+                    .font(.system(size: 12, design: .monospaced))
             }
             Spacer(minLength: 0)
             Button {
@@ -68,20 +68,20 @@ struct CornerPinCard: View {
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                     Text("Reset")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
                 .background(Color.white.opacity(0.08), in: Capsule())
             }
             .buttonStyle(.plain)
             .help("Reset the four corners to the full frame")
         }
         .foregroundStyle(Self.dim)
-        .frame(width: body.width - 16)
-        .position(x: body.width / 2, y: body.height - 6 - 10)   // centered in the footer band under the plate
+        .frame(width: max(0, body.width - 32))
+        .position(x: body.width / 2, y: body.height - 10 - 14)   // centered in the footer band under the picture
     }
 
     // MARK: - handles
@@ -95,10 +95,10 @@ struct CornerPinCard: View {
                 .frame(width: Self.handleRadius * 2, height: Self.handleRadius * 2)
                 .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 1))
             Text(port)
-                .font(.system(size: 6.5, weight: .bold))
+                .font(.system(size: 9.5, weight: .bold))
                 .foregroundStyle(.black.opacity(0.8))
         }
-        .frame(width: 24, height: 24)   // a bigger hit target than the dot
+        .frame(width: 36, height: 36)   // a bigger hit target than the dot
         .contentShape(Circle())
         .gesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .named("sz-card-body"))
@@ -133,17 +133,17 @@ struct CornerPinCard: View {
     }
 
     private func normalized(_ location: CGPoint) -> CGPoint {
-        let frame = state.backdrop ?? fallbackFrame(state.bodySize ?? CGSize(width: 288, height: 192))
+        let frame = state.backdrop ?? fallbackFrame(state.bodySize ?? CGSize(width: 480, height: 360))
         guard frame.width > 0, frame.height > 0 else { return .zero }
         let x = ((location.x - frame.minX) / frame.width).clamped(to: Self.range)
         let y = ((location.y - frame.minY) / frame.height).clamped(to: Self.range)
         return CGPoint(x: x, y: y)
     }
 
-    /// Without a host backdrop (previews off), stage the handles where the thumb would sit:
-    /// 8pt margins, then an 8pt gap, a 20pt footer band and 6pt bottom breathing.
+    /// Without a host backdrop, stage the handles where the picture would sit: 16pt margins,
+    /// then a 10pt gap, a 28pt footer band and 10pt bottom breathing.
     private func fallbackFrame(_ body: CGSize) -> CGRect {
-        CGRect(x: 8, y: 8, width: body.width - 16, height: body.height - 8 - 8 - 20 - 6)
+        CGRect(x: 16, y: 16, width: max(1, body.width - 32), height: max(1, body.height - 16 - 10 - 28 - 10))
     }
 
     private static func home(_ port: String) -> [Double] {

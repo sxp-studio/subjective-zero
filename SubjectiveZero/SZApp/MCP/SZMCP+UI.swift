@@ -25,7 +25,7 @@ extension SZHostBridge {
                               "description": "absolute paths to image/video files (≥1)"],
                     "x": ["type": "number"], "y": ["type": "number"],
                  ]),
-            tool("ui_add_library_node", "Add a library node verbatim (see agent_library_index for ids, e.g. `corner-pin`, `checkerboard`) — mirrors placing one from the Library panel. Copies its Node.swift (and Card.swift, when the node ships a custom card — a card that draws over the node's output lands ON, others wait in the context menu) into the project, compiles, and returns the new node id with its `origin`. Pass `source` when the index line names a library. Placement as ui_add_prompt_node: omit x/y and pass `after` to land beside the node it reads from.",
+            tool("ui_add_library_node", "Add a library node verbatim (see agent_library_index for ids, e.g. `corner-pin`, `checkerboard`) — mirrors placing one from the Library panel. Copies its Node.swift (and Card.swift, when the node ships controls of its own; open them with ui_set_node_controls) into the project, compiles, and returns the new node id with its `origin`. Pass `source` when the index line names a library. Placement as ui_add_prompt_node: omit x/y and pass `after` to land beside the node it reads from.",
                  properties: [
                     "library": ["type": "string", "description": "the library node id"],
                     "source": ["type": "string", "description": "which library (default: the first that has the id, built in first)"],
@@ -154,16 +154,15 @@ extension SZHostBridge {
                  ]),
             tool("ui_toggle_display", "Toggle a node's texture output as the viewport render endpoint (mirrors clicking the node card's monitor icon) — switches the live viewport to that output. Pointing at the current endpoint clears it. `port` must be a `texture` output.",
                  properties: ["node": ["type": "string"], "port": ["type": "string"]]),
-            tool("ui_set_node_body", "Set a generated node card's body region (between header and rows). `mode`: \"none\" (compact card), \"preview\" (a live thumbnail of a texture output — `port` picks which, defaulting to the display-marked/first texture output), or \"custom\" (the node's own Card.swift, mounted as its body — the node folder must hold one; `cols`/`rows` set the footprint in grid cells, `pinned` stops auto-size). An unset body auto-previews a texture node; an explicit value pins the choice. `plugs: false` folds the card's port rows away (labels, controls and dots) so the body IS the card — the ports stay wired and connectable, and their edges land stacked on the body's edge. Geometry-affecting and persisted; echoes the applied body.",
+            tool("ui_set_node_body", "Set a generated node card's body region (between header and rows). `mode`: \"none\" (compact card) or \"preview\" (a live thumbnail of a texture output — `port` picks which, defaulting to the display-marked/first texture output). An unset body auto-previews a texture node; an explicit value pins the choice. `plugs: false` folds the card's port rows away (labels, controls and dots) so the body IS the card — the ports stay wired and connectable, and their edges land stacked on the body's edge. Geometry-affecting and persisted; echoes the applied body.",
                  properties: [
                     "node": ["type": "string"],
-                    "mode": ["type": "string", "enum": ["none", "preview", "custom"]],
+                    "mode": ["type": "string", "enum": ["none", "preview"]],
                     "port": ["type": "string", "description": "preview only: which texture output to show"],
-                    "cols": ["type": "integer", "description": "custom only: card width in grid cells (6…24)"],
-                    "rows": ["type": "integer", "description": "custom only: card body height in grid cells (2…24)"],
-                    "pinned": ["type": "boolean", "description": "custom only: pin the size against auto-measure"],
-                    "plugs": ["type": "boolean", "description": "false folds the port rows away (needs a preview or custom body to show instead)"],
+                    "plugs": ["type": "boolean", "description": "false folds the port rows away (needs a preview to show instead)"],
                  ]),
+            tool("ui_set_node_controls", "Open or close a node's Controls panel: the node's own Card.swift, shown in a panel of its own (mirrors the pill under the node card). The node folder must hold a Card.swift. Up to \(SZPanelKind.controls.maxInstances) Controls panels can be open at once. Returns {open, panel, title} where `panel` is the tile's token (e.g. \"controls:2\") while open, or {open:false, reason} when refused.",
+                 properties: ["node": ["type": "string"], "open": ["type": "boolean"]], agentCallable: false),
             // The panel tools below are view/window navigation — no graph or render
             // effect — so they are withheld from agents (`agentCallable: false`); only the human
             // (and the `.full` test bus) drives the workspace layout.
@@ -294,6 +293,7 @@ extension SZHostBridge {
         case "ui_set_input_default": return try uiSetInputDefault(arguments)
         case "ui_toggle_display":  return try uiToggleDisplay(arguments)
         case "ui_set_node_body":   return try uiSetNodeBody(arguments)
+        case "ui_set_node_controls": return try uiSetNodeControls(arguments)
         case "ui_show_panel":      return try uiShowPanel(arguments)
         case "ui_close_panel":     return try uiClosePanel(arguments)
         case "ui_move_panel":      return try uiMovePanel(arguments)
@@ -1050,18 +1050,16 @@ extension SZHostBridge {
     private func uiSetNodeBody(_ arguments: [String: Any]) throws -> String {
         guard let id = arguments.uuid("node") else { throw SZMCPError.message("ui_set_node_body needs `node` id") }
         guard let modeRaw = arguments.string("mode"), let mode = SZNodeBodyMode(rawValue: modeRaw) else {
-            throw SZMCPError.message("ui_set_node_body needs `mode` ∈ {none, preview, custom}")
+            throw SZMCPError.message("ui_set_node_body needs `mode` ∈ {none, preview}")
         }
-        // The same host op as the card's photo toggle and the context-menu card toggle — one
+        // The same host op as the card's photo toggle — one
         // resolve+apply choreography (validation, store write, stale thumb drop, persist,
         // watch-set refresh) for human and agent edits. Its errors are the agent's guidance.
         try requireUnfenced([id])
         let body: SZNodeBody
         do {
             body = try host.applyNodeBody(
-                node: id, mode: mode, port: arguments.string("port"),
-                cols: (arguments["cols"] as? NSNumber)?.intValue, rows: (arguments["rows"] as? NSNumber)?.intValue,
-                pinned: arguments["pinned"] as? Bool, plugs: arguments["plugs"] as? Bool, origin: .agent)
+                node: id, mode: mode, port: arguments.string("port"), plugs: arguments["plugs"] as? Bool, origin: .agent)
         } catch {
             throw SZMCPError.message(String(describing: error))
         }
@@ -1069,14 +1067,21 @@ extension SZHostBridge {
         var applied: [String: Any] = ["mode": body.mode.rawValue]
         if let plugs = body.plugs { applied["plugs"] = plugs }
         if let previewPort = body.previewPort { applied["previewPort"] = previewPort }
-        if let custom = body.custom {
-            var card: [String: Any] = [:]
-            if let cols = custom.cols { card["cols"] = cols }
-            if let rows = custom.rows { card["rows"] = rows }
-            if let pinned = custom.pinned { card["pinned"] = pinned }
-            applied["custom"] = card
-        }
         return SZJSONRPC.encode(["body": applied])
+    }
+
+    private func uiSetNodeControls(_ arguments: [String: Any]) throws -> String {
+        guard let id = arguments.uuid("node") else { throw SZMCPError.message("ui_set_node_controls needs `node` id") }
+        guard let open = arguments["open"] as? Bool else { throw SZMCPError.message("ui_set_node_controls needs `open` (bool)") }
+        if open {
+            guard host.openControls(node: id) else {
+                return SZJSONRPC.encode(["open": false, "reason": host.status])
+            }
+        } else {
+            host.closeControls(node: id)
+        }
+        guard let panel = host.controlsPanel(for: id) else { return SZJSONRPC.encode(["open": false]) }
+        return SZJSONRPC.encode(["open": true, "panel": panel.token, "title": host.panelTitle(panel)])
     }
 
     /// Place a library node into the graph — the Library panel's path, exposed so a test drive (and an
@@ -1294,7 +1299,7 @@ extension SZHostBridge {
         let source = try panelIDArgument(arguments, key: "panel")
         // Diagnose the refusal precisely — the gates mirror canClonePanel's, spelled out so the
         // caller learns which one bit.
-        guard source.kind.maxInstances > 1 else {
+        guard source.kind.isCloneable else {
             return refusedPanelOp("cloned", "\(source.kind.rawValue) isn't cloneable")
         }
         guard host.panelLayout.contains(source) else {

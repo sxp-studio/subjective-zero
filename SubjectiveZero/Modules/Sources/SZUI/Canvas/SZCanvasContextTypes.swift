@@ -57,7 +57,7 @@ struct SZContextMenuSession: Identifiable {
 public struct SZContextAction: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case mentionInChat(SZNodeID), openSource(SZNodeID), addNode
-        case toggleCard(SZNodeID, on: Bool), openCard(SZNodeID), newCard(SZNodeID)
+        case toggleControls(SZNodeID, on: Bool), openCard(SZNodeID), newControls(SZNodeID)
         case togglePlugs(SZNodeID, on: Bool)
         case addFromLibrary, duplicate(SZNodeID), saveToLibrary(SZNodeID), applyToCopies(SZNodeID)
     }

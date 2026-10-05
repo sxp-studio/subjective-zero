@@ -42,7 +42,7 @@ private func storedProperties(of subject: Any) -> Set<String> {
         "renderEndpoint", "focusedField", "connectedInputs", "previewsEnabled", "tier",
         // the app's card host — a stable ref like previewFrame, excluded from == (the card region
         // observes its per-node mount box directly)
-        "cardProvider",
+        "controlsProvider",
         // closures — deliberately excluded from == (capture only stable refs). The card's
         // bottom-left buttons: file (onOpenSource), speech (onOpenChat), and "⋯" (onOpenMenu).
         "onOpenSource", "onOpenChat", "onOpenMenu",
@@ -88,7 +88,7 @@ private func storedProperties(of subject: Any) -> Set<String> {
         "deleteHeldNodes", "previewsEnabled", "focusedField", "zoomedOut",
         "wireRevealNodeIDs",
         // the app's card host — stable ref, excluded like previewFrames
-        "cardProvider",
+        "controlsProvider",
         // closures — deliberately excluded from == (routed to the panel's live handlers).
         // Split/Merge/chat-open/source-open moved to the panel's right-click menu, so their
         // closures left too.
@@ -123,7 +123,7 @@ private func nodeView(
     renderEndpoint: SZPortRef? = nil, focusedField: SZFieldRef? = nil,
     previewsEnabled: Bool = true, tier: SZCardTier = .full,
     connectedInputs: Set<String> = [], previewFrame: SZNodePreviewFrame? = nil,
-    cardProvider: (any SZCustomCardProvider)? = nil
+    controlsProvider: (any SZControlsProvider)? = nil
 ) -> SZNodeView {
     SZNodeView(node: n, status: status, isSelected: isSelected, locked: locked,
                deleteHeld: deleteHeld, showPill: showPill,
@@ -131,15 +131,17 @@ private func nodeView(
                fieldFocus: FocusState<SZFieldRef?>().projectedValue, focusedField: focusedField,
                previewsEnabled: previewsEnabled, tier: tier,
                connectedInputs: connectedInputs, previewFrame: previewFrame,
-               cardProvider: cardProvider)
+               controlsProvider: controlsProvider)
 }
 
-/// A no-op card host, only for identity checks: `cardProvider` must not participate in `==`.
+/// A no-op card host, only for identity checks: `controlsProvider` must not participate in `==`.
 @MainActor
-private final class StubCardProvider: SZCustomCardProvider {
+private final class StubControlsProvider: SZControlsProvider {
     func mount(for node: SZNodeID) -> SZCardMount? { nil }
     func hasCardSource(for node: SZNodeID) -> Bool { false }
-    func setCardShown(node: SZNodeID, _ on: Bool) {}
+    func controlsOpen(for node: SZNodeID) -> Bool { false }
+    func setControlsOpen(node: SZNodeID, _ open: Bool) {}
+    func setControlsSize(node: SZNodeID, _ size: CGSize) {}
     func openCardSource(node: SZNodeID) {}
     func createCard(node: SZNodeID) {}
 }
@@ -185,7 +187,7 @@ private final class StubCardProvider: SZCustomCardProvider {
     // must not invalidate the card; only the thumb leaf observes it.
     #expect(nodeView(previewFrame: SZNodePreviewFrame()) == nodeView())
     // Same for the card host: a stable app-owned ref; the card region observes its mount box itself.
-    #expect(nodeView(cardProvider: StubCardProvider()) == nodeView())
+    #expect(nodeView(controlsProvider: StubControlsProvider()) == nodeView())
 
     // Closures capture only stable refs; a fresh closure identity each render must not invalidate.
     let withClosures = SZNodeView(
@@ -240,7 +242,7 @@ private func canvasView(
     deleteHeldNodes: Set<SZNodeID> = [],
     previewsEnabled: Bool = true, focusedField: SZFieldRef? = nil, zoomedOut: Bool = false,
     wireRevealNodeIDs: Set<SZNodeID> = [], previewFrames: SZNodePreviewFrames? = nil,
-    cardProvider: (any SZCustomCardProvider)? = nil
+    controlsProvider: (any SZControlsProvider)? = nil
 ) -> SZNodeCanvasContentView {
     var v = SZNodeCanvasContentView(
         graph: graph, strokeZoom: strokeZoom, space: space, selectedNodeID: selectedNodeID,
@@ -251,7 +253,7 @@ private func canvasView(
         runWorkSet: runWorkSet, lockedNodes: lockedNodes, deleteHeldNodes: deleteHeldNodes,
         previewsEnabled: previewsEnabled, fieldFocus: FocusState<SZFieldRef?>().projectedValue,
         focusedField: focusedField, zoomedOut: zoomedOut, wireRevealNodeIDs: wireRevealNodeIDs,
-        previewFrames: previewFrames, cardProvider: cardProvider)
+        previewFrames: previewFrames, controlsProvider: controlsProvider)
     v.autoEditNodeID = autoEditNodeID
     return v
 }
@@ -291,7 +293,7 @@ private func canvasView(
 
     // The preview registry is a stable host-owned ref — identity must not invalidate the canvas.
     #expect(canvasView(previewFrames: SZNodePreviewFrames()) == canvasView())
-    #expect(canvasView(cardProvider: StubCardProvider()) == canvasView())
+    #expect(canvasView(controlsProvider: StubControlsProvider()) == canvasView())
 
     var withClosures = canvasView()
     withClosures.onSelectNode = { _, _ in }

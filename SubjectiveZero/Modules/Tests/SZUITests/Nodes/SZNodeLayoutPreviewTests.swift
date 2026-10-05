@@ -133,17 +133,6 @@ private func scalarNode(body: SZNodeBody? = nil) -> SZNode {
              == SZNodeLayout.height(of: scalarNode(), previewsEnabled: true))
     }
 
-    @Test func customBodyOwnsItsRegionAndSuppressesThePreview() {
-        let custom = textureNode(body: SZNodeBody(mode: .custom, custom: SZCustomCardRef()))
-        #expect(custom.effectiveBodyMode == .custom)
-        // One body slot: the custom card fills it, so the preview inset is 0 and only the
-        // custom inset contributes (default 8 rows).
-        #expect(SZNodeLayout.previewInset(of: custom, previewsEnabled: true) == 0)
-        #expect(SZNodeLayout.customInset(of: custom) == 8 * SZNodeLayout.gridPitch)
-        // A custom body streams no thumb unless the contract asks for a backdrop.
-        #expect(custom.effectivePreviewPort == nil)
-    }
-
     @Test func staleOrImpossiblePinsDegradeAgainstTheLiveContract() {
         // A pinned port the contract no longer has (rebuild renamed it) falls back to the
         // preferred texture output — never a permanently blank region for a dead name.

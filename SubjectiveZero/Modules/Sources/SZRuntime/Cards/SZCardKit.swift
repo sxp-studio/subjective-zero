@@ -5,8 +5,7 @@
 //
 // Everything the card can see or do goes through one object, `SZCardState`: the host pushes the
 // node's scoped snapshot ("state") and a lossy display stream ("telemetry") in; the card streams
-// gesture values out (`live` while the hand moves, `commit` once on release). Sizing is reported
-// by the root wrapper below, so every card gets auto-size for free.
+// gesture values out (`live` while the hand moves, `commit` once on release).
 import Foundation
 
 enum SZCardKit {
@@ -20,7 +19,6 @@ enum SZCardKit {
     import AppKit
 
     typealias SZCardEmitFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, UnsafePointer<Float>?, Int32) -> Void
-    typealias SZCardSizeFn = @convention(c) (UnsafeMutableRawPointer?, Float) -> Void
     typealias SZCardCallFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> Void
 
     // Must byte-match SZCardHostRaw in the host (SZCardABI.swift). Append-only.
@@ -29,7 +27,6 @@ enum SZCardKit {
         var hostContext: UnsafeMutableRawPointer?
         var liveFn: SZCardEmitFn?
         var commitFn: SZCardEmitFn?
-        var sizeFn: SZCardSizeFn?
         var callFn: SZCardCallFn?
     }
 
@@ -78,7 +75,6 @@ enum SZCardKit {
             tool.withCString { t in argsJSON.withCString { a in fn(raw.hostContext, t, a) } }
         }
         /// Report measured intrinsic content height (points). The root wrapper feeds this.
-        func reportSize(_ height: Double) { raw.sizeFn?(raw.hostContext, Float(height)) }
 
         private func emit(_ fn: SZCardEmitFn?, _ port: String, _ values: [Float]) {
             guard let fn = fn else { return }
@@ -190,23 +186,6 @@ enum SZCardKit {
         }
     }
 
-    // The host-facing root around the author's view: measures the content's NATURAL height (the
-    // card renders top-aligned inside the committed footprint, so growth is measurable while the
-    // frame clips). Lives here so every card gets auto-size for free.
-    struct SZCardRoot: View {
-        let state: SZCardState
-        let content: AnyView
-
-        var body: some View {
-            content
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { height in
-                    state.reportSize(Double(height))
-                }
-        }
-    }
-
     // One live card instance: the state box + the hosting view whose lifetime bounds everything
     // dylib-defined that SwiftUI may retain.
     final class SZCardInstance {
@@ -215,7 +194,7 @@ enum SZCardKit {
         @MainActor init(raw: SZCardHostRaw) {
             let state = SZCardState(raw: raw)
             self.state = state
-            self.hosting = NSHostingView(rootView: AnyView(SZCardRoot(state: state, content: SZCardMain.make(state))))
+            self.hosting = NSHostingView(rootView: SZCardMain.make(state))
         }
     }
 

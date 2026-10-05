@@ -53,7 +53,11 @@ struct SZPanelChromeView<Content: View>: View {
     /// it visible even when the drag leaves the band — the drag handle must not vanish mid-drag.
     @StateObject private var reveal = SZHeaderRevealModel()
 
-    private var headerShown: Bool { reveal.shown(autoHide: autoHideEnabled) }
+    /// A Controls tile keeps its header: the title is what tells two of them apart, and a header
+    /// sliding in over the controls would land on a handle.
+    private var pinsHeader: Bool { id.kind == .controls }
+
+    private var headerShown: Bool { pinsHeader || reveal.shown(autoHide: autoHideEnabled) }
 
     /// The tile's clip/border radius. Only the viewport squares off (radius 0) when the pref is off;
     /// every other tile keeps the standard rounding.
@@ -70,7 +74,7 @@ struct SZPanelChromeView<Content: View>: View {
         ZStack(alignment: .top) {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.top, id.kind == .chat && !autoHideEnabled ? Self.headerHeight : 0)
+                .padding(.top, pinsHeader || (id.kind == .chat && !autoHideEnabled) ? Self.headerHeight : 0)
             header
                 // Slides in from above the tile's top edge (the tile's clip shape swallows it while
                 // hidden) with a fade riding along.

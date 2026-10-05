@@ -48,8 +48,8 @@ read the product page at [sxp.studio](https://sxp.studio/subjective-zero).
   is split into connected nodes with named inputs and outputs, each written by its own agent, all
   at the same time, and you can keep working while they do.
 - **The controls are generated too.** Knobs are on your nodes before you think to ask. Ask for
-  something more complex and an agent builds a custom card on the node itself: a meter, handles you
-  drag on the picture, whatever the effect needs.
+  something more complex and an agent builds the node a control panel of its own: a meter, handles
+  you drag on the picture, whatever the effect needs.
 - **Deterministic agent workflows.** Every agent turn follows a graph of steps, and a step is
   either code or a markdown prompt. Nothing rearranges itself between runs.
 - **Split, merge, rewire.** A node becomes stages you can tune one at a time, or collapses back

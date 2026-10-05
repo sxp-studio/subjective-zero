@@ -17,7 +17,7 @@ overlays: a binary split tree
 - **Panel identity is `SZPanelID`** - a kind plus an instance ordinal, addressed everywhere by
   one string token: `viewport` (the primary), `viewport:2`, … Identity is stable - closing an
   instance never renumbers another's token, and the next clone fills the lowest free number.
-  Kinds may repeat up to `SZPanelKind.maxInstances` (viewport 8, everything else 1); each
+  Kinds may repeat up to `SZPanelKind.maxInstances` (viewport 8, controls 8, everything else 1); each
   `SZPanelID` appears at most once. **Titles are positional, not identities**
   (`SZPanelID.displayTitles`): a lone viewport is "Viewport"; several live ones (tiles +
   pop-out windows) are always a dense "Viewport 1..n" in instance order, renumbering as
@@ -113,10 +113,9 @@ A classic node-graph editor rendered natively over the viewport. Two node kinds
 - **Generated node (post-gen):** header (title + SF Symbol) and one port row per declared
   input/output; unconnected inputs render their compatible control (slider, toggle, dropdown,
   field, file picker); texture outputs show a **display** toggle. Between header and rows sits the
-  **body region**: the live preview of a texture output by default, or the node's **custom card**
-  when it ships a `Card.swift` and the body is set to custom ([GRAPH_AND_NODES.md](GRAPH_AND_NODES.md#custom-card-cardswift)).
-  A backdrop card (corner-pin) shows the output under its handles and sizes the region to the
-  render aspect; the inputs the card owns (`card.plumbing`) get no row while it shows.
+  **body region**: the live preview of a texture output. A node that ships a `Card.swift` has
+  controls of its own, which open in a [Controls panel](#controls-panel), not on the card; the
+  inputs those controls own (`card.plumbing`) get no row.
 - **A row the running build has no port for is read-only.** An agent declares a node's ports before
   its code exists, so a card can grow a row minutes before anything reads it. Those rows (the ports
   in the contract that the build stamp never saw) dim their label, hollow their socket dot, and show
@@ -136,7 +135,7 @@ A classic node-graph editor rendered natively over the viewport. Two node kinds
   is no build to touch yet. A node being built for the first time greys; so does an original mid
   split/merge. A node that renders never does.
 - **Folding the plugs:** a card with a body can put its port rows away (chevron pill under the card,
-  or right-click → **Hide Plugs**), so the preview or the custom card IS the card. The card keeps its
+  or right-click → **Hide Plugs**), so the preview IS the card. The card keeps its
   **top edge** and folds up under its header; the fold always drops a whole number of grid cells, so
   every edge stays on grid. Ports stay wired and connectable: a socket with a wire in it keeps its
   dot, stacked against the body edge in port order, and the rest come back when the card is selected
@@ -153,6 +152,30 @@ node's contract with one port of the dragged port's exact type (`input`/`output`
 contract-draft naming) so the typed edge is legal immediately. Split/merge and run are asked for
 in MESSAGES now - see the context menu below; the deterministic ops live on as the agents'
 `ui_split_node` / `ui_merge_nodes` / `ui_run` tools.
+
+## Controls panel
+
+One node's own UI (`SZControlsPanel`): the view its `Card.swift` compiles to, filling a tile
+([GRAPH_AND_NODES.md](GRAPH_AND_NODES.md#controls-cardswift)). Corner Pin's panel is four handles
+over its live output; MIDI Input's is a Learn button and one strip per learned control.
+
+- **One panel per node, opened from the node:** the pill under its card (first in the strip, cyan
+  while the panel is open, click again to close) or right-click → **Open Controls**. Up to eight
+  are open at once. There is no View-menu toggle.
+- **Title:** "Controls · Corner Pin". Two nodes that share a title are numbered in the order they
+  were added ("Controls · Corner Pin 1", "Controls · Corner Pin 2"); renaming one drops the numbers.
+- **The header never auto-hides** and the content lays out below it. The title is how you tell two
+  panels apart, and a header sliding in over a handle would bring back the conflict the panel
+  exists to remove.
+- **Placement:** the first lands beside the viewport, each later one under the newest Controls
+  tile. After that it is a tile like any other: rearrange, maximize, pop out to its own window
+  (a second display for mapping), dock back. It cannot be cloned.
+- **Lifetime:** deleting the node closes its panel; opening another project closes the panels of
+  nodes that are not in it. Open panels are saved with the layout and return on relaunch.
+- **The picture under the controls** is the node's own output, streamed while the panel is open
+  even if the card is off screen or Live Previews is off. The stream has one target size for every
+  thumb, so while a Controls picture is streamed all of them render at 1280 on the long edge
+  instead of 320 (`controlsBackdropDimension`).
 
 ## Library panel
 
@@ -202,8 +225,8 @@ are REAL messages to real agents; determinism stays in the agents' `ui_*` tools)
 - **A node** → "@\<node\> fix this: \<blocker\>" (when its agent reported error/needsInput),
   "@project implement @\<node\>" (prompt node) or "@project split @\<node\> into two stages"
   (generated), plus **Mention in Chat** (`text.bubble` — puts the node in the composer, since one
-  conversation has no tab to open) and **Open Node.swift** (`doc.text`) action rows. A generated node with a `Card.swift` adds **Show Custom Card / Hide Custom Card** and
-  **Open Card.swift**; one without adds **New Custom Card…** (scaffolds a starter and opens it).
+  conversation has no tab to open) and **Open Node.swift** (`doc.text`) action rows. A generated node with a `Card.swift` adds **Open Controls / Close Controls** and
+  **Open Card.swift**; one without adds **New Controls…** (scaffolds a starter and opens it).
   A generated node with a body region also adds **Hide Plugs / Show Plugs**. A built node adds
   **Duplicate**, **Save to Library…**, and, when other copies of it are untouched since they were
   copied, **Apply to N Copies** ([Library panel](#library-panel)).

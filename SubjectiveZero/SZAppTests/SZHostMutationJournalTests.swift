@@ -121,15 +121,14 @@ struct SZHostMutationJournalTests {
         #expect(host.mutationJournal.entries.allSatisfy { $0.actor == .user })
     }
 
-    /// Auto-size settle and the backdrop aspect follow re-apply `.custom` with fresh rows all
-    /// session; only a change of what the card SHOWS is a decision worth journaling.
-    @Test func cardGeometryIsNotADecisionButTheCardModeIs() {
+    /// Only a change of what the card shows is a decision worth journaling; a fold is not.
+    @Test func aFoldIsNotADecisionButTheCardModeIs() {
         let host = host()
-        #expect(host.setNodeBody(node: effectID, body: SZNodeBody(mode: .custom, custom: SZCustomCardRef(rows: 4))))
-        #expect(host.setNodeBody(node: effectID, body: SZNodeBody(mode: .custom, custom: SZCustomCardRef(rows: 9))))
+        #expect(host.setNodeBody(node: effectID, body: SZNodeBody(mode: .none)))
+        #expect(host.setNodeBody(node: effectID, body: SZNodeBody(mode: .none, plugs: false)))
         #expect(host.setNodeBody(node: effectID, body: SZNodeBody(mode: .preview, previewPort: "output")))
         #expect(host.mutationJournal.entries.map(\.kind) == ["set card body", "set card body"])
-        #expect(host.mutationJournal.entries.map(\.subjects) == [["Effect: custom"], ["Effect: preview"]])
+        #expect(host.mutationJournal.entries.map(\.subjects) == [["Effect: none"], ["Effect: preview"]])
     }
 
     @Test func aCanvasAddIsJournaledAtThePanelsCallback() {

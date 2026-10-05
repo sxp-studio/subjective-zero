@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The card plugin ABI: a runtime-compiled `Card.swift` (beside a node's `Node.swift`) yields a SwiftUI-backed
-// NSView the editor mounts as that node's card body. Kept apart from the node ABI (Nodes/SZNodeABI.swift)
+// NSView the app shows in that node's Controls panel. Kept apart from the node ABI (Nodes/SZNodeABI.swift)
 // because cards link SwiftUI/AppKit while nodes link Metal, and the frozen node ABI must not absorb UI churn.
 //
 // What may cross the boundary, and why the types below look as they do: system frameworks (SwiftUI/AppKit)
@@ -15,7 +15,6 @@ import Foundation
 // Host-side verbs a card invokes; `hostContext` is the host's opaque box, borrowed for the
 // instance's lifetime. Signatures are shared by both sides of the boundary.
 typealias SZCardEmitFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, UnsafePointer<Float>?, Int32) -> Void
-typealias SZCardSizeFn = @convention(c) (UnsafeMutableRawPointer?, Float) -> Void
 /// Named host verb (v2): `(hostContext, tool cstring, argsJSON cstring)`. Allowlisted host-side per
 /// node kind; no return value — the card reads the outcome back from its state/telemetry pushes.
 typealias SZCardCallFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> Void
@@ -23,9 +22,10 @@ typealias SZCardCallFn = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer
 /// The frozen contract between the host and a compiled card dylib. Version bumps on any change to
 /// the symbols, their signatures, or `SZCardHostRaw`'s layout (append-only, like the node ABI).
 /// All five entry points are main-thread calls by contract (the dylib asserts via
-/// `MainActor.assumeIsolated`). v2 = `callFn` (named host verbs — binding learn).
+/// `MainActor.assumeIsolated`). v2 = `callFn` (named host verbs — binding learn); v3 drops the
+/// measured-height callback (the Controls panel sets the size).
 enum SZCardABI {
-    static let version: Int32 = 2
+    static let version: Int32 = 3
 
     static let apiVersionSymbol = "SZCardAPIVersion"
     static let createSymbol = "SZCardCreate"
@@ -55,8 +55,6 @@ struct SZCardHostRaw {
     var liveFn: SZCardEmitFn?
     /// Gesture-end write (port, floats): one store commit per gesture.
     var commitFn: SZCardEmitFn?
-    /// Measured intrinsic content height in points (auto-size rows).
-    var sizeFn: SZCardSizeFn?
-    /// Named host verb (tool, JSON args) — allowlisted host-side; v2.
+    /// Named host verb (tool, JSON args) — allowlisted host-side.
     var callFn: SZCardCallFn?
 }

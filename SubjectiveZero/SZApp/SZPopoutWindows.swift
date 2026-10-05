@@ -117,6 +117,10 @@ final class SZPopoutWindowManager {
 
     /// Close `id`'s window for `reason`. The reason is stamped on the controller first so its
     /// windowWillClose doesn't misread the programmatic close as a user dock-back.
+    func bringToFront(_ id: SZPanelID) {
+        controllers[id]?.window.makeKeyAndOrderFront(nil)
+    }
+
     func closePopout(id: SZPanelID, reason: CloseReason) {
         guard let controller = controllers.removeValue(forKey: id) else { return }
         controller.teardownReason = reason
@@ -384,6 +388,7 @@ final class SZPopoutWindowController: NSObject, NSWindowDelegate {
         let shell = SZPopoutPanelShell(
             state: shellState,
             headerLeadingInset: 78,   // clears the traffic lights sharing the strip
+            pinsHeader: id.kind == .controls,
             onDock: { [weak manager] in manager?.dockToRememberedSpot(id: id) }
         ) { content }
         window.contentView = NSHostingView(rootView: shell)

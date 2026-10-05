@@ -1,17 +1,17 @@
 # Card ABI — authoring a node's `Card.swift`
 
 A node MAY ship a **custom card**: a `Card.swift` beside its `Node.swift`, compiled at runtime the same
-way, whose SwiftUI view is mounted as a REGION of the node card in the editor — between the header
-and the generated port rows, exactly where the live preview would sit. Everything else stays
-system-generated: the header, the input rows (controls + sockets), the output rows (monitor toggle
-+ sockets). Inputs your card takes over are listed as `plumbing` in the contract's `card` block, and
-their generated rows step aside while the card shows. Cards are **off by default**: ship one only when
+way, whose SwiftUI view fills a panel of its own in the app — the node's **Controls** panel, which the
+user opens from the node and can resize, dock or move to another window. The node card itself stays
+system-generated: the header, the live preview, the input rows (controls + sockets), the output rows
+(monitor toggle + sockets). Inputs your card takes over are listed as `plumbing` in the contract's
+`card` block, and get no generated row. Cards are **off by default**: ship one only when
 the user asked for custom UI (the node's prompt says so) or the interaction has no row equivalent —
 handles or a pad over the output, a curve, a meter/scope over an array the node emits. Never one that
 redecorates a slider, dropdown, or color the plain rows already give for free.
 
 Your `Card.swift` is compiled together with a host-owned support file (the card kit) that already
-defines the ABI. Do **NOT** redeclare `SZCardState`, `SZCardPort`, `SZCardRoot`, `SZCardHostRaw`,
+defines the ABI. Do **NOT** redeclare `SZCardState`, `SZCardPort`, `SZCardHostRaw`,
 `SZCardInstance`, or any `@_cdecl` symbols — they are host-injected and will collide.
 
 ## The shape your file must define
@@ -43,9 +43,9 @@ final class SZCardState: ObservableObject {           // @Published: re-renders 
     func output(_ name: String) -> SZCardPort?
     var connectedInputs: Set<String>                   // inputs driven by a wire — show, don't fight
     var renderSize: CGSize?                            // the graph's render size in pixels
-    var bodySize: CGSize?                              // the card body's committed footprint, points
+    var bodySize: CGSize?                              // the Controls panel's size right now, points
     var backdrop: CGRect?                              // where the host draws the node's live output UNDER
-                                                       // the card (card-body points) — nil without one
+                                                       // the card (panel points) — nil without one
     func values(_ outputPort: String) -> [Double]      // telemetry: the node's latest float/floatArray
                                                        // OUTPUT values (~30 Hz, lossy, latest-wins)
     func string(_ outputPort: String) -> String?       // telemetry: a string/enum OUTPUT's latest value
@@ -71,7 +71,7 @@ struct SZCardPort {
 Writes are by PORT NAME and go through the same funnel the plain rows use: the host clamps to the
 contract's `ui` range, snaps to `step`, pushes the runtime live, writes the store, persists. Only
 numeric ports (float, vectors, colors, bool) can be written from a card — an enum/string input stays on
-the plain rows (the user flips with right-click → "Hide Custom Card").
+the node card's plain rows.
 
 **So geometry a card owns is declared as ports, one per value** — corner-pin's four `float2` corners,
 grid-warp's sixteen mesh points. There is no way to keep a card's state as JSON in a `string` port,
@@ -102,22 +102,24 @@ a `lastKey` string output (MIDI Input, OSC Input): `learn_arm`, `learn_cancel`, 
 
 ## Sizing, plumbing, backdrop
 
-- The card region is clipped to its footprint (`bodySize`: the card's width × rows × 24 pt). Declare
-  it in the CONTRACT: `"card": { "cols": 12, "rows": 8, "backdrop": "output", "plumbing": [...] }`
-  (all optional; defaults 9 × 8; `cols` is a MINIMUM width — the generated rows, or a backdrop
-  filling its rows, may widen the card). A library node whose contract declares a `card` block (even
-  `{}`) mounts its card by default when added; a Card.swift without one waits in the context menu.
-  Your view's natural height is measured and the rows auto-grow to fit unless the user pinned the
-  size — but design for the declared footprint, and size explicit canvases to `bodySize`.
-- `backdrop` names a TEXTURE OUTPUT the host draws as a live thumbnail INSIDE the region (square
-  corners, 8 pt margins, then a gap and a 20 pt footer band under it for your own controls). The region then
-  follows the render aspect automatically — you don't size it. `state.backdrop` is the image rect
-  in region points: a normalized point `(x, y)` sits at `backdrop.origin + (x·width, y·height)`, and
-  a drag maps back the same way. That is how a corner-pin or crop card lines up with the pixels.
-- `"plumbing": ["tl", "tr", …]` names the inputs your card OWNS (a handle IS the port): their
-  generated rows — control and socket — step aside while the card shows, so a value is never
-  presented twice. They stay settable over MCP; the user flips to rows to wire one. Anything you do
-  NOT list keeps its normal row below the card (the texture `input`, an enum the card can't write).
+- The card fills its panel, whatever size the user gives it: `bodySize` is that size and changes as
+  the panel is resized, so lay out against it (and scroll a list that can outgrow it) rather than
+  assuming a footprint. Expect anything from about 280 × 200 pt to a whole screen. There is room:
+  use readable type (12 pt and up) and hit targets a hand can land on.
+- The contract's `card` block is `{ "backdrop": "output", "overscan": 0.25, "plumbing": [...] }`,
+  all optional.
+- `backdrop` names a TEXTURE OUTPUT the host draws live under your view, aspect-fit in the panel
+  (square corners, 16 pt margins, then a gap and a 28 pt footer band under it for your own
+  controls). `state.backdrop` is the image rect in panel points: a normalized point `(x, y)` sits
+  at `backdrop.origin + (x·width, y·height)`, and a drag maps back the same way. That is how a
+  corner-pin or crop card lines up with the pixels. `"overscan": 0.25` shrinks the picture so a
+  quarter of its size stays clear on every side: declare it when a handle may be dragged past the
+  frame (match it to the range you clamp to), or the picture fills the panel and there is nowhere
+  to drag to.
+- `"plumbing": ["tl", "tr", …]` names the inputs your card OWNS (a handle IS the port): they get no
+  generated row on the node card, so a value is never presented twice. They stay wirable and
+  settable over MCP. Anything you do NOT list keeps its normal row on the node card (the texture
+  `input`, an enum the card can't write).
 
 ## Rules
 
@@ -127,19 +129,19 @@ a `lastKey` string output (MIDI Input, OSC Input): `learn_arm`, `learn_cancel`, 
 - Cards are cheap UI, not logic: the graph stays self-describing without the card (deleting the card
   changes nothing about rendering — the values are port data). Anything a wire may drive, show as
   driven (`connectedInputs`) and don't write to.
-- Keep it crisp at zoom: plain SwiftUI shapes/text; no bitmaps.
+- Keep it crisp at any panel size: plain SwiftUI shapes/text; no bitmaps.
 
 ## Worked example — a slider per float input
 
-This is also the starter the app scaffolds for "New Custom Card…" (it compiles for any node):
+This is also the starter the app scaffolds for "New Controls…" (it compiles for any node):
 
 ```swift
-// Custom card for this node — edit and save: the card hot-reloads (a compile error keeps the
-// last good build mounted and shows a warning chip). Docs: agent_docs_read { topic: "card-abi" }
-// (or read the built-in card: corner-pin in the node library).
+// Controls for this node — edit and save: they hot-reload (a compile error keeps the last good
+// build mounted and shows a warning chip). Docs: agent_docs_read { topic: "card-abi" } (or read
+// the built-in one: corner-pin in the node library).
 //
-// The card is the region between the header and the port rows. List the inputs it takes over
-// under "card": { "plumbing": [...] } in node-contract.json so their rows step aside.
+// This view fills the node's Controls panel. List the inputs it takes over under
+// "card": { "plumbing": [...] } in node-contract.json so they get no row on the node card.
 import SwiftUI
 
 struct MyCard: View {
@@ -147,27 +149,28 @@ struct MyCard: View {
     @State private var dragging: [String: Double] = [:]   // the hand's value while a slider moves
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach(state.inputs.filter { $0.type == "float" }, id: \.name) { port in
                 slider(port)
             }
             if !state.inputs.contains(where: { $0.type == "float" }) {
-                Text("no float inputs to drive — edit Card.swift").font(.system(size: 10)).foregroundStyle(.secondary)
+                Text("no float inputs to drive — edit Card.swift").font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .frame(maxWidth: 480, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func slider(_ port: SZCardPort) -> some View {
         let range = (port.uiMin ?? 0)...(port.uiMax ?? 1)
         let committed = min(max(port.defaultDouble ?? range.lowerBound, range.lowerBound), range.upperBound)
-        return VStack(alignment: .leading, spacing: 1) {
+        return VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(port.name.uppercased()).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                Text(port.name.uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer()
                 Text(dragging[port.name] ?? committed, format: .number.precision(.fractionLength(2)))
-                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                    .font(.system(size: 13, weight: .semibold)).monospacedDigit()
             }
             Slider(value: Binding(get: { dragging[port.name] ?? committed },
                                   set: { v in dragging[port.name] = v; state.live(port.name, v) }),   // stream
@@ -177,7 +180,6 @@ struct MyCard: View {
                        state.commit(port.name, v)                                                  // once
                        dragging[port.name] = nil
                    })
-            .controlSize(.small)
             .disabled(state.connectedInputs.contains(port.name))   // a wire drives it — show, don't fight
         }
     }
@@ -191,9 +193,8 @@ enum SZCardMain { static func make(_ state: SZCardState) -> AnyView { AnyView(My
 Stage the card WITH the node: `agent_write_node_staged { "node", "source", "contract", "card": "<full
 Card.swift>" }`, then `agent_compile_node` — a red card blocks the promote and comes back as
 `{ ok: false, errors: "Card.swift failed to compile …" }`. On the first promote with a card the node's
-body switches to the card; the user can flip rows↔card any time (right-click, or `ui_set_node_body
-{ mode: "custom" | "none" }`). Editing `Card.swift` on disk hot-reloads it; a red edit keeps the last
-good build mounted with a warning chip.
+Controls panel opens; after that the user opens and closes it from the node. Editing `Card.swift` on
+disk hot-reloads it; a red edit keeps the last good build mounted with a warning chip.
 
 Reference card in the built-in library (fetch with `agent_library_source { node: "corner-pin", file:
 "Card.swift" }`): draggable handles over the output backdrop — live/commit, `state.backdrop`, corners

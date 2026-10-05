@@ -18,6 +18,9 @@ extension SZHost {
     nonisolated static let previewMaxThumbs = 24
     /// Long-edge pixels of a thumb target — 2x a ~160pt preview region, crisp on Retina.
     nonisolated static let previewMaxDimension = 320
+    /// The same while a Controls panel shows a backdrop: the picture fills a panel, not a card.
+    /// The stream has one size for every target, so the card thumbs grow with it.
+    nonisolated static let controlsBackdropDimension = 1280
 
     /// Graph ▸ Live Previews — the gate over per-card preview bodies. One write: the panel threads
     /// this value into every layout call and the cards compare it, so a flip reflows each card once.
@@ -39,9 +42,7 @@ extension SZHost {
         }
         let previous = store.project?.graph.node(id: id)?.body
         guard store.setNodeBody(id: id, body: body) else { return false }
-        // What the card shows is a decision; its geometry is not. Auto-size settles and the backdrop's
-        // aspect follow re-apply `.custom` with fresh rows all session long (SZCardHostController), so
-        // journaling every row commit would fill the Director's delta with "user set card body".
+        // What the card shows is a decision; a fold is not.
         if body?.mode != previous?.mode || body?.previewPort != previous?.previewPort {
             noteMutation("set card body", ["\(mutationTitle(id)): \(body?.mode.rawValue ?? "auto")"], origin: origin)
         }
@@ -55,14 +56,10 @@ extension SZHost {
     /// port the card effectively previews (including via the nil-body auto-preview fallback) turns
     /// the preview off (explicit `.none`); clicking any other texture output points the preview at
     /// it. Graph state, persisted with the project like `position`. Returns the applied body.
-    ///
-    /// A `.custom` body is refused (returned unchanged): the photo glyph is hidden while a card fills
-    /// the slot, and swapping the card away stays an explicit act (context menu, `ui_set_node_body`).
     /// Resolves through `applyNodeBody` — the one body-edit path.
     @discardableResult
     func toggleNodePreview(node id: SZNodeID, port: String) -> SZNodeBody? {
         guard let node = store.project?.graph.node(id: id) else { return nil }
-        guard node.body?.mode != .custom else { return node.body }
         return try? applyNodeBody(node: id, mode: node.effectivePreviewPort == port ? .none : .preview, port: port)
     }
 
@@ -107,34 +104,45 @@ extension SZHost {
         applyRenderDrive()
     }
 
+    /// The texture output streamed for `node` right now: its controls' backdrop while their panel
+    /// is open, else what its card previews. One stream per node, so the backdrop wins.
+    func previewStreamPort(for node: SZNode) -> String? {
+        if controlsPanel(for: node.id) != nil, let backdrop = node.controlsBackdropPort { return backdrop }
+        return livePreviews ? node.effectivePreviewPort : nil
+    }
+
     /// Recompute the watched set now and push it to the renderer iff it changed. Cheap (one graph
     /// scan + ordered-key compare), so every mutation chokepoint just calls it. The watch set is also
-    /// the thumbs' demand on the render loop (each push re-applies the render drive), and it empties
-    /// when the main window — the node editor's only home — can't show pixels.
+    /// the thumbs' demand on the render loop (each push re-applies the render drive). Card thumbs
+    /// follow the editor's visible set and drop out when the main window can't show pixels; an open
+    /// Controls panel's backdrop is watched regardless.
     func refreshPreviewStream() {
-        cardHostStorage?.graphDidChange()   // custom cards ride the same graph hook (SZCardHostController)
+        syncControlsPanels()
+        cardHost.graphDidChange()
         guard let backend else { return }
-        guard livePreviews, capabilities.streamsPreviews, popoutManager.mainWindowIsDisplayable,
-              let graph = store.project?.graph else {
-            if lastPushedWatchKeys != [] {
-                lastPushedWatchKeys = []
-                backend.setWatchedPreviews([], maxDimension: Self.previewMaxDimension)
-                applyRenderDrive()
-            }
-            return
-        }
-        previewFrames.prune(keeping: Set(graph.nodes.map(\.id)))
         var wanted: [(node: SZNodeID, port: String)] = []
-        for node in graph.nodes {
-            guard let port = node.effectivePreviewPort else { continue }
-            if let visible = visiblePreviewNodes, !visible.contains(node.id) { continue }
-            wanted.append((node.id, port))
-            if wanted.count == Self.previewMaxThumbs { break }
+        var dimension = Self.previewMaxDimension
+        if capabilities.streamsPreviews, let graph = store.project?.graph {
+            previewFrames.prune(keeping: Set(graph.nodes.map(\.id)))
+            let controls = Set(controlsPanels.values)
+            for node in graph.nodes where controls.contains(node.id) {
+                guard let port = node.controlsBackdropPort else { continue }
+                wanted.append((node.id, port))
+                dimension = Self.controlsBackdropDimension
+            }
+            if livePreviews, popoutManager.mainWindowIsDisplayable {
+                for node in graph.nodes where !controls.contains(node.id) || node.controlsBackdropPort == nil {
+                    guard wanted.count < Self.previewMaxThumbs else { break }
+                    guard let port = node.effectivePreviewPort else { continue }
+                    if let visible = visiblePreviewNodes, !visible.contains(node.id) { continue }
+                    wanted.append((node.id, port))
+                }
+            }
         }
-        let keys = wanted.map { "\($0.node.uuidString):\($0.port)" }
+        let keys = wanted.map { "\($0.node.uuidString):\($0.port)" } + (wanted.isEmpty ? [] : ["@\(dimension)"])
         guard keys != lastPushedWatchKeys else { return }
         lastPushedWatchKeys = keys
-        backend.setWatchedPreviews(wanted, maxDimension: Self.previewMaxDimension)
+        backend.setWatchedPreviews(wanted, maxDimension: dimension)
         applyRenderDrive()
     }
 
@@ -182,10 +190,10 @@ extension SZHost {
     /// graph first: a publish races project switches, deletes, and retargets (the pass was encoded
     /// against an older world), and a stale write would resurrect pruned boxes.
     private func applyPreviewFrames(_ frames: [SZNodePreviewSurface]) {
-        guard livePreviews, capabilities.streamsPreviews, let graph = store.project?.graph else { return }
+        guard capabilities.streamsPreviews, let graph = store.project?.graph else { return }
         for frame in frames {
             guard let node = graph.node(id: frame.node),
-                  node.effectivePreviewPort == frame.port else { continue }
+                  previewStreamPort(for: node) == frame.port else { continue }
             previewFrames.frame(for: frame.node).surface = frame.surface
         }
     }

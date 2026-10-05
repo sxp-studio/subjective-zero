@@ -54,9 +54,9 @@ public enum SZGraphCanvasModel {
     }
 
     /// Every interactive socket of one node: flow in/out, plus data sockets per declared port on a
-    /// generated node (prompt cards show only flow sockets, matching the node views). A shown custom
-    /// card's plumbing inputs have no row and no dot — the card is their control; they stay
-    /// connectable (MCP, or flip to rows to wire by hand).
+    /// generated node (prompt cards show only flow sockets, matching the node views). Plumbing
+    /// inputs have no row and no dot — the node's controls own them; they stay connectable, and
+    /// one with a wire in it is drawn (`drawnSockets`).
     public static func sockets(of node: SZNode, previewsEnabled: Bool) -> [SZSocket] {
         connectableSockets(of: node, previewsEnabled: previewsEnabled).filter {
             ($0.kind == .flow || node.kind == .generated)

@@ -35,7 +35,7 @@ private func libraryCornerPinContract() throws -> SZNodeContract {
     #expect(contract.outputs.first?.type == .texture)
     #expect(contract.outputs.first?.display == true)
     // The card mount hints: footprint + the output drawn under the handles.
-    #expect(contract.card == SZCardHints(cols: 10, rows: 8, backdrop: "output", plumbing: ["tl", "tr", "br", "bl"]))
+    #expect(contract.card == SZCardHints(backdrop: "output", overscan: 0.25, plumbing: ["tl", "tr", "br", "bl"]))
     // The card ships beside the node.
     #expect(FileManager.default.fileExists(atPath: libraryCornerPinDir.appending(path: "Card.swift").path))
 }

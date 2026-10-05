@@ -46,7 +46,7 @@ public struct SZBackendCapabilities: Sendable, Equatable {
     public var canRecord: Bool
     /// Streams node output thumbnails to the editor.
     public var streamsPreviews: Bool
-    /// Mounts custom cards (a node's `Card.swift`).
+    /// Mounts a node's controls (its `Card.swift`).
     public var supportsCards: Bool
     /// Clones and pops out the viewport tile.
     public var supportsViewportClones: Bool

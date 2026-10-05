@@ -21,6 +21,9 @@ public enum SZPanelKind: String, Codable, CaseIterable, Hashable, Sendable {
     case library
     case profiler
     case agentGraph
+    /// One node's custom UI (its `Card.swift`). Each open tile belongs to one node; the host
+    /// keeps which (`SZHost.controlsPanels`). Opened from the node, never from the View menu.
+    case controls
 
     /// The name shown in the panel's header (its drag handle). Instance-qualified tiles append
     /// their display ordinal via `SZPanelID.displayName` ("Viewport 2").
@@ -32,6 +35,7 @@ public enum SZPanelKind: String, Codable, CaseIterable, Hashable, Sendable {
         case .library: "Library"
         case .profiler: "Profiler"
         case .agentGraph: "Agent Graph"
+        case .controls: "Controls"
         }
     }
 
@@ -39,8 +43,15 @@ public enum SZPanelKind: String, Codable, CaseIterable, Hashable, Sendable {
     /// cloneable today; the mechanism is generic — normalize()'s instance strip, clonePanel's
     /// allocator, and the MCP token enumeration all read this, nothing names the viewport.
     public var maxInstances: Int {
-        self == .viewport ? 8 : 1
+        self == .viewport || self == .controls ? 8 : 1
     }
+
+    /// Whether a tile of this kind can be duplicated. A controls tile is its node's; a second
+    /// tile for the same node would be a second mount of the same UI.
+    public var isCloneable: Bool { self == .viewport }
+
+    /// Whether the View menu offers a show/hide toggle. Controls tiles open from their node.
+    public var hasMenuToggle: Bool { self != .controls }
 
     /// Whether the Profiler panel surface exists in this build — debug-only for now. The case ships
     /// everywhere (Codable tolerance: a release build must decode a layout a DEBUG build saved); the
@@ -425,7 +436,8 @@ public struct SZPanelLayoutState: Codable, Equatable, Sendable {
     /// First-launch / forgotten-position defaults. Primaries mirror `.default`'s arrangement;
     /// a clone's fallback home is beside its own primary.
     private static func defaultRestorePosition(for id: SZPanelID) -> SZPanelRestorePosition {
-        guard id.instance == 0 else {
+        // A clone lands beside its primary; a Controls tile has no primary to sit beside.
+        guard id.instance == 0 || id.kind == .controls else {
             return SZPanelRestorePosition(neighbor: SZPanelID(id.kind), zone: .right, share: 0.5)
         }
         return switch id.kind {
@@ -435,6 +447,7 @@ public struct SZPanelLayoutState: Codable, Equatable, Sendable {
         case .library: SZPanelRestorePosition(neighbor: .nodeEditor, zone: .left, share: 0.3)
         case .profiler: SZPanelRestorePosition(neighbor: .chat, zone: .bottom, share: 0.4)
         case .agentGraph: SZPanelRestorePosition(neighbor: .nodeEditor, zone: .right, share: 0.5)
+        case .controls: SZPanelRestorePosition(neighbor: .viewport, zone: .right, share: 0.4)
         }
     }
 }

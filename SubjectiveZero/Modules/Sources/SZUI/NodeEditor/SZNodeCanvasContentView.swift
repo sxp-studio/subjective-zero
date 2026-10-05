@@ -62,7 +62,7 @@ struct SZNodeCanvasContentView: View, Equatable {
     // them: a stable registry ref whose per-node boxes are observed only by the thumb leaves.
     var previewFrames: SZNodePreviewFrames? = nil
     /// The app's card host (stable ref, `previewFrames` pattern) — mount state + content per node.
-    var cardProvider: (any SZCustomCardProvider)? = nil
+    var controlsProvider: (any SZControlsProvider)? = nil
     var onSelectNode: (SZNodeID, _ additive: Bool) -> Void = { _, _ in }
     var onSelectConnection: (SZConnectionID) -> Void = { _ in }
     var onNodeDragChanged: (SZNodeID, _ translation: CGSize, _ location: CGPoint) -> Void = { _, _, _ in }
@@ -202,7 +202,7 @@ struct SZNodeCanvasContentView: View, Equatable {
             previewsEnabled: previewsEnabled,
             tier: tier(for: node),
             previewFrame: previewFrames?.frame(for: node.id),
-            cardProvider: cardProvider,
+            controlsProvider: controlsProvider,
             onOpenSource: { onOpenNodeSource(node.id) },
             onOpenChat: { onMentionNodeInChat(node.id) },
             onOpenMenu: { onOpenNodeMenu(node.id) },
@@ -238,7 +238,7 @@ struct SZNodeCanvasContentView: View, Equatable {
         previewsEnabled: Bool,
         tier: SZCardTier = .full,
         previewFrame: SZNodePreviewFrame? = nil,
-        cardProvider: (any SZCustomCardProvider)? = nil,
+        controlsProvider: (any SZControlsProvider)? = nil,
         onOpenSource: (() -> Void)? = nil,
         onOpenChat: (() -> Void)? = nil,
         onOpenMenu: (() -> Void)? = nil,
@@ -274,7 +274,7 @@ struct SZNodeCanvasContentView: View, Equatable {
                        tier: tier,
                        connectedInputs: connectedInputs,
                        previewFrame: previewFrame,
-                       cardProvider: cardProvider,
+                       controlsProvider: controlsProvider,
                        onOpenSource: onOpenSource,
                        onOpenChat: onOpenChat,
                        onOpenMenu: onOpenMenu,

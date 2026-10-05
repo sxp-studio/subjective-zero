@@ -36,25 +36,31 @@ public struct SZPopoutPanelShell<Content: View>: View {
     @ObservedObject private var state: SZPopoutWindowShellState
     /// Leading room for the window's traffic lights, which share the strip.
     private let headerLeadingInset: CGFloat
+    /// Keep the strip shown and lay the content out below it (a Controls window: the title names
+    /// the node, and its content must stay clear of the traffic lights).
+    private let pinsHeader: Bool
     private let onDock: () -> Void
     private let content: () -> Content
     @StateObject private var reveal = SZHeaderRevealModel()
 
     public init(state: SZPopoutWindowShellState, headerLeadingInset: CGFloat,
+                pinsHeader: Bool = false,
                 onDock: @escaping () -> Void,
                 @ViewBuilder content: @escaping () -> Content) {
         self.state = state
         self.headerLeadingInset = headerLeadingInset
+        self.pinsHeader = pinsHeader
         self.onDock = onDock
         self.content = content
     }
 
-    private var headerShown: Bool { reveal.shown(autoHide: state.autoHideHeader) }
+    private var headerShown: Bool { pinsHeader || reveal.shown(autoHide: state.autoHideHeader) }
 
     public var body: some View {
         ZStack(alignment: .top) {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, pinsHeader ? SZPopoutPanelShellMetrics.headerHeight : 0)
             header
                 // Slides up out of the titlebar row with a fade; hidden, the top band belongs to
                 // the content (and to the native traffic lights) — never an invisible strip.

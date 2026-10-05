@@ -28,7 +28,7 @@ public enum SZAgentDocs {
     ]
 
     /// The card doc's worked example, verbatim — also the starter `Card.swift` the app scaffolds for
-    /// "New Custom Card…", so the file a user first opens is the example the docs teach (one source;
+    /// "New Controls…", so the file a user first opens is the example the docs teach (one source;
     /// SZAppTests compile it). The first fenced Swift block after the "Worked example" heading.
     public static let cardStarterSource: String = {
         guard let doc = read("card-abi"),

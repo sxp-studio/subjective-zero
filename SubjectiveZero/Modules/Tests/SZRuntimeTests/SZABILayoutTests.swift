@@ -80,19 +80,17 @@ private let cardCanonicalFields: [(name: String, type: String)] = [
     ("hostContext", "UnsafeMutableRawPointer?"),
     ("liveFn", "SZCardEmitFn?"),
     ("commitFn", "SZCardEmitFn?"),
-    ("sizeFn", "SZCardSizeFn?"),
-    ("callFn", "SZCardCallFn?"),   // v2 — last field
+    ("callFn", "SZCardCallFn?"),   // last field
 ]
 
 @Test func cardABIHostStructMatchesCanonicalLayout() {
-    // Int32 + padding, then five 8-byte pointers → 48 bytes, 8-aligned.
-    #expect(MemoryLayout<SZCardHostRaw>.stride == 48)
+    // Int32 + padding, then four 8-byte pointers → 40 bytes, 8-aligned.
+    #expect(MemoryLayout<SZCardHostRaw>.stride == 40)
     #expect(MemoryLayout<SZCardHostRaw>.alignment == 8)
     #expect(MemoryLayout<SZCardHostRaw>.offset(of: \.hostContext) == 8)
     #expect(MemoryLayout<SZCardHostRaw>.offset(of: \.liveFn) == 16)
     #expect(MemoryLayout<SZCardHostRaw>.offset(of: \.commitFn) == 24)
-    #expect(MemoryLayout<SZCardHostRaw>.offset(of: \.sizeFn) == 32)
-    #expect(MemoryLayout<SZCardHostRaw>.offset(of: \.callFn) == 40)
+    #expect(MemoryLayout<SZCardHostRaw>.offset(of: \.callFn) == 32)
 
     let hostNames = Mirror(reflecting: SZCardHostRaw()).children.map { $0.label ?? "?" }
     #expect(hostNames == cardCanonicalFields.map(\.name))

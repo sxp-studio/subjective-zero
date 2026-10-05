@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Custom-card mounts: one compiled `Card.swift` module + one live instance per `.custom`-bodied
-// node, a source watcher per mount (edit → recompile → remount, the Node.swift motion), the two
-// inbound channels every card sees (the scoped node snapshot, pushed write-on-change; display
-// telemetry at ~30 Hz), and the outbound verbs routed to the host's one input write
+// Controls mounts: one compiled `Card.swift` module + one live instance per node that has one
+// (compiled when the project loads, so a panel opens without waiting on swiftc), a source watcher per mount (edit → recompile → remount, the Node.swift motion),
+// the two inbound channels (the scoped node snapshot, pushed write-on-change; display telemetry at
+// ~30 Hz), and the outbound verbs routed to the host's one input write
 // (`setInputDefault(persist:)`). Keep-last-good: a red recompile leaves the previous build mounted
-// and rides its first error line as a warning; only a card that never mounted shows the failed chip.
+// and rides its first error line as a warning; only controls that never mounted show the failed chip.
 //
 // Event-driven like the previews it sits beside: `graphDidChange` (called from the same store hook
-// that refreshes the preview stream) reconciles mounts and re-pushes snapshots; a ticker runs only
-// while an instance is live, for telemetry and the render-aspect follow. Each mount publishes
-// through an observable box (`SZCardMount`) the card region reads directly.
+// that refreshes the preview stream) reconciles mounts with the graph and re-pushes snapshots; a ticker runs only while an instance is live. Each mount publishes through an
+// observable box (`SZCardMount`) its panel reads directly.
 import AppKit
 import Foundation
 import SwiftUI
@@ -19,11 +18,11 @@ import SZRuntime
 import SZUI
 
 @MainActor
-final class SZCardHostController: SZCustomCardProvider {
-    private unowned let host: SZHost
-    private let workspace = FileManager.default.temporaryDirectory.appending(path: "SZCards-\(UUID().uuidString)")
+@Observable
+final class SZCardHostController: SZControlsProvider {
+    @ObservationIgnored private unowned let host: SZHost
+    @ObservationIgnored private let workspace = FileManager.default.temporaryDirectory.appending(path: "SZCards-\(UUID().uuidString)")
 
-    private static let sizeSettle: Duration = .milliseconds(300)
     /// How long a retired module lingers so SwiftUI can drop its view first (the probe's swap
     /// ordering — destroy view references, then retire — stretched over real frames).
     private static let moduleLinger: Duration = .milliseconds(500)
@@ -37,28 +36,38 @@ final class SZCardHostController: SZCustomCardProvider {
         var compiling = false
         var pendingRecompile = false
         var lastSnapshot: Data?
-        var sizeSettle: Task<Void, Never>?
         var watcher: SZSourceWatcher?
         init(node: SZNodeID) { self.node = node }
     }
 
+    /// Observed: a panel restored at launch renders before its mount exists.
     private var mounts: [SZNodeID: Mount] = [:]
-    /// Which nodes have a `Card.swift` on disk — refreshed on graph change so the file button and
-    /// context menu don't stat the disk per render.
+    /// Which nodes have a `Card.swift` on disk — refreshed on graph change so the controls pill and
+    /// context menu don't stat the disk per render. Observed: the pill appears when one lands.
     private var cardSources: Set<SZNodeID> = []
-    private var ticker: Task<Void, Never>?
-    private var lastRenderAspect: CGFloat = 0
+    @ObservationIgnored private var ticker: Task<Void, Never>?
+    @ObservationIgnored private var lastRenderSize: CGSize = .zero
+    /// Each open panel's content size, as its view last reported it. Kept apart from the mounts:
+    /// a panel restored at launch reports its size before its mount exists.
+    @ObservationIgnored private var panelSizes: [SZNodeID: CGSize] = [:]
 
     init(host: SZHost) { self.host = host }
 
-    // MARK: - SZCustomCardProvider
+    // MARK: - SZControlsProvider
 
     func mount(for node: SZNodeID) -> SZCardMount? { mounts[node]?.box }
     func hasCardSource(for node: SZNodeID) -> Bool { cardSources.contains(node) }
 
-    func setCardShown(node: SZNodeID, _ on: Bool) {
-        do { try host.applyNodeBody(node: node, mode: on ? .custom : .none) }
-        catch { host.status = "\(error)" }
+    func controlsOpen(for node: SZNodeID) -> Bool { host.controlsPanel(for: node) != nil }
+
+    func setControlsOpen(node: SZNodeID, _ open: Bool) {
+        if open { host.openControls(node: node) } else { host.closeControls(node: node) }
+    }
+
+    func setControlsSize(node: SZNodeID, _ size: CGSize) {
+        guard panelSizes[node] != size else { return }
+        panelSizes[node] = size
+        if let mount = mounts[node] { pushSnapshot(mount) }
     }
 
     func openCardSource(node: SZNodeID) {
@@ -66,9 +75,8 @@ final class SZCardHostController: SZCustomCardProvider {
         NSWorkspace.shared.open(url)
     }
 
-    /// Start a card by hand: the docs' worked example lands beside Node.swift, the body flips to
-    /// custom (the mount's watcher compiles it), and the file opens for editing. The flip runs first
-    /// so a fenced node gets no orphan file; an existing card is never overwritten.
+    /// Start controls by hand: the docs' worked example lands beside Node.swift, the panel opens
+    /// (its mount compiles it), and the file opens for editing. An existing file is never overwritten.
     func createCard(node id: SZNodeID) {
         guard let url = cardSource(id) else { return }
         do {
@@ -78,7 +86,7 @@ final class SZCardHostController: SZCustomCardProvider {
                 try SZAgentDocs.cardStarterSource.write(to: url, atomically: true, encoding: .utf8)
                 cardSources.insert(id)
             }
-            try host.applyNodeBody(node: id, mode: .custom)
+            host.openControls(node: id)
         } catch {
             host.status = "couldn't create Card.swift: \(error)"
             return
@@ -112,13 +120,13 @@ final class SZCardHostController: SZCustomCardProvider {
     /// and every mounted card gets its snapshot re-pushed (write-on-change inside).
     func graphDidChange() {
         let nodes = host.store.project?.graph.nodes ?? []
-        cardSources = Set(nodes.compactMap { node in
+        let sources = Set(nodes.compactMap { node in
             cardSource(node.id).flatMap { FileManager.default.fileExists(atPath: $0.path) ? node.id : nil }
         })
-        let wanted = Set(nodes.filter { $0.effectiveBodyMode == .custom }.map(\.id))
+        if sources != cardSources { cardSources = sources }   // every assignment notifies the pills
+        let wanted = sources
         for id in mounts.keys where !wanted.contains(id) { unmount(id) }
         for id in wanted where mounts[id] == nil { mount(node: id) }
-        followRenderAspect()
         for mount in mounts.values { pushSnapshot(mount) }
         syncTicker()
     }
@@ -165,8 +173,8 @@ final class SZCardHostController: SZCustomCardProvider {
         let mount = Mount(node: id)
         mounts[id] = mount
         guard let source = cardSource(id) else { return }
-        // Watch first, so a Card.swift written after the body flipped (an agent's promote, a hand
-        // save) mounts the moment it lands — the watcher fires on absent → present too.
+        // Watch first, so a Card.swift written after the panel opened mounts the moment it
+        // lands — the watcher fires on absent → present too.
         let watcher = SZSourceWatcher(watching: source)
         watcher.start { [weak self] in self?.recompile(node: id) }
         mount.watcher = watcher
@@ -179,8 +187,8 @@ final class SZCardHostController: SZCustomCardProvider {
 
     private func unmount(_ id: SZNodeID) {
         guard let mount = mounts.removeValue(forKey: id) else { return }
+        panelSizes[id] = nil
         mount.watcher?.stop()
-        mount.sizeSettle?.cancel()
         mount.box.content = nil
         if let module = mount.module { retire(module) }
         mount.instance = nil
@@ -231,7 +239,7 @@ final class SZCardHostController: SZCustomCardProvider {
             do {
                 let module = try await SZCardModule.build(source: source, artifact: id.uuidString,
                                                           workspace: self?.workspace ?? FileManager.default.temporaryDirectory)
-                // The mount may have gone (body flipped, node deleted) while swiftc ran.
+                // The mount may have gone (panel closed, node deleted) while swiftc ran.
                 guard let self, self.mounts[id] === mount else {
                     module.unload()
                     return
@@ -253,10 +261,9 @@ final class SZCardHostController: SZCustomCardProvider {
         let previous = mount.module
         mount.instance = instance
         mount.module = module
-        // The card's root view value, lifted out of the dylib's hosting view — mounted as first-class
-        // SwiftUI content so the camera's scaleEffect re-renders it crisp at every zoom (an embedded
-        // NSView would raster-scale). NSHostingView<AnyView> is a system-framework generic: its
-        // metadata is shared with the dylib, so this cast is exact.
+        // The root view value, lifted out of the dylib's hosting view and mounted as first-class
+        // SwiftUI content. NSHostingView<AnyView> is a system-framework generic: its metadata is
+        // shared with the dylib, so this cast is exact.
         let view = instance.viewPointer().flatMap { Unmanaged<AnyObject>.fromOpaque($0).takeUnretainedValue() as? NSView }
         mount.box.content = (view as? NSHostingView<AnyView>)?.rootView
         if let previous { retire(previous) }
@@ -287,7 +294,6 @@ final class SZCardHostController: SZCustomCardProvider {
         SZCardVerbs(
             live: { [weak self] port, values in self?.cardWrite(node: node, port: port, values: values, persist: false) },
             commit: { [weak self] port, values in self?.cardWrite(node: node, port: port, values: values, persist: true) },
-            size: { [weak self] height in self?.noteMeasuredHeight(node: node, height: height) },
             call: { [weak self] tool, args in self?.cardCall(node: node, tool: tool, argsJSON: args) })
     }
 
@@ -326,57 +332,24 @@ final class SZCardHostController: SZCustomCardProvider {
         guard let contractPort = host.store.project?.graph.node(id: id)?.contract?.inputs.first(where: { $0.name == port }),
               let value = SZPortValue(type: contractPort.type, doubles: values.map(Double.init)) else { return }
         host.setInputDefault(node: id, port: port, value: value, persist: persist)
-    }
-
-    // MARK: - sizing
-
-    /// Measured intrinsic height → grid rows, committed after a settle (300 ms debounce, ceil(px/24)
-    /// clamped 2…24 inside `applyNodeBody`), skipped when pinned or unchanged. A backdrop card's
-    /// region follows the image instead (`followRenderAspect`).
-    private func noteMeasuredHeight(node id: SZNodeID, height: Double) {
-        guard let mount = mounts[id] else { return }
-        mount.sizeSettle?.cancel()
-        mount.sizeSettle = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.sizeSettle)
-            guard !Task.isCancelled, let self, self.mounts[id] != nil,
-                  let node = self.host.store.project?.graph.node(id: id),
-                  node.effectivePreviewPort == nil else { return }
-            self.commitRows(Int(ceil(height / SZNodeLayout.gridPitch)), for: node)
-        }
-    }
-
-    /// Backdrop cards size their region to the aspect-fit image (`SZNodeLayout.backdropRows`) —
-    /// through the same commit as auto-size, so rows stay graph truth. Re-run when the render
-    /// aspect moves (a viewport reshape) and on every graph change (a fresh mount).
-    private func followRenderAspect() {
-        guard let size = host.runtime?.renderSize, size.width > 0, size.height > 0 else { return }
-        let aspect = CGFloat(size.width) / CGFloat(size.height)
-        let moved = abs(aspect - lastRenderAspect) > 0.001
-        lastRenderAspect = aspect
-        for mount in mounts.values {
-            guard let node = host.store.project?.graph.node(id: mount.node), node.effectivePreviewPort != nil else { continue }
-            let rows = SZNodeLayout.backdropRows(of: node, renderAspect: aspect)
-            if moved || rows != SZNodeLayout.customRows(of: node) { commitRows(rows, for: node) }
-        }
-    }
-
-    private func commitRows(_ rows: Int, for node: SZNode) {
-        guard node.body?.custom?.pinned != true, rows != SZNodeLayout.customRows(of: node) else { return }
-        try? host.applyNodeBody(node: node.id, mode: .custom, rows: rows)
+        // The committed value must be in the controls' snapshot before `commit` returns: they drop
+        // their drag value right after, and the graph hook's push lands a debounce later.
+        if persist, let mount = mounts[id] { pushSnapshot(mount) }
     }
 
     // MARK: - inbound channels
 
     /// The scoped node projection, write-on-change: identity, ports (with defaults + ui hints), which
-    /// inputs are wired, the render size, the committed region footprint, and where the backdrop thumb
-    /// sits — everything a card needs to draw itself and map gestures. The backdrop rect is also
-    /// published on the mount box (the card region draws the thumb there).
+    /// inputs are wired, the render size, the panel's content size, and where the backdrop picture
+    /// sits — everything the controls need to draw themselves and map gestures. The backdrop rect is
+    /// also published on the mount box (the panel draws the picture there).
     private func pushSnapshot(_ mount: Mount) {
         guard let node = host.store.project?.graph.node(id: mount.node) else { return }
-        let bodySize = CGSize(width: SZNodeLayout.width(of: node), height: SZNodeLayout.customInset(of: node))
+        let bodySize = panelSizes[mount.node] ?? .zero
         let render = host.runtime.map { CGSize(width: $0.renderSize.width, height: $0.renderSize.height) } ?? .zero
-        let backdrop = (host.livePreviews && node.effectivePreviewPort != nil)
-            ? SZNodeLayout.customBackdropRect(body: bodySize, render: render) : nil
+        let backdrop = (host.capabilities.streamsPreviews && node.controlsBackdropPort != nil)
+            ? SZNodeLayout.controlsBackdropRect(body: bodySize, render: render,
+                                              overscan: CGFloat(node.contract?.card?.overscan ?? 0)) : nil
         if mount.box.backdrop != backdrop { mount.box.backdrop = backdrop }
         guard let instance = mount.instance else { return }
 
@@ -416,12 +389,21 @@ final class SZCardHostController: SZCustomCardProvider {
         instance.push(channel: "state", json: json)
     }
 
+    private func followRenderSize() {
+        guard let size = host.runtime?.renderSize else { return }
+        let render = CGSize(width: size.width, height: size.height)
+        guard render != lastRenderSize else { return }
+        lastRenderSize = render
+        for mount in mounts.values { pushSnapshot(mount) }
+    }
+
     /// Display telemetry, card-scoped: the node's own float-family/floatArray output values under
     /// `outputs`, string/enum outputs under `strings`, and — for a binding source — the host's learn
     /// state under `learn` (pushed even when idle, so a card sees the disarm). Nodes with none of
     /// these get no pushes at all.
     private func pushTelemetry() {
-        for mount in mounts.values {
+        let open = Set(host.controlsPanels.values)
+        for mount in mounts.values where open.contains(mount.node) {
             guard let instance = mount.instance,
                   let node = host.store.project?.graph.node(id: mount.node),
                   let runtime = host.runtime else { continue }
@@ -459,8 +441,8 @@ final class SZCardHostController: SZCustomCardProvider {
         }
     }
 
-    /// The ~30 Hz ticker — only while an instance is live: telemetry, and the render-aspect follow
-    /// (the viewport's size isn't observable; it lands frame by frame).
+    /// The ~30 Hz ticker — only while an instance is live: telemetry, and a fresh snapshot when the
+    /// render size moved (it isn't observable, and the backdrop rect follows its aspect).
     private func syncTicker() {
         let live = mounts.values.contains { $0.instance != nil }
         if live, ticker == nil {
@@ -468,7 +450,7 @@ final class SZCardHostController: SZCustomCardProvider {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(33))
                     guard let self else { return }
-                    self.followRenderAspect()
+                    self.followRenderSize()
                     self.pushTelemetry()
                 }
             }

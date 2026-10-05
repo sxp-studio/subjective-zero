@@ -40,9 +40,9 @@ struct SZNodeView: View, Equatable {
     /// This node's live preview box (stable per node, written by the host's preview frame sink). Excluded
     /// from `==` like the closures — only SZNodePreviewThumb reads its contents.
     var previewFrame: SZNodePreviewFrame? = nil
-    /// The app's card host (stable ref — excluded from `==` like `previewFrame`; the card region
-    /// observes its per-node mount box directly, so mount changes never touch this card's `==`).
-    var cardProvider: (any SZCustomCardProvider)? = nil
+    /// The app's card host (stable ref — excluded from `==` like `previewFrame`; the controls pill
+    /// observes it directly, so opening a panel never touches this card's `==`).
+    var controlsProvider: (any SZControlsProvider)? = nil
     var onOpenSource: (() -> Void)? = nil   // file button → open this node's Node.swift
     var onOpenChat: (() -> Void)? = nil     // speech button → this node's Coding Agent chat
     var onOpenMenu: (() -> Void)? = nil     // "⋯" → the node's context menu (split/merge/implement/…)
@@ -92,24 +92,15 @@ struct SZNodeView: View, Equatable {
                 lodTile
             } else {
                 header
-                // The body region sits between header and rows — the preview thumb (exactly
-                // `previewHeight` tall) or the node's custom card (`customInset` tall). One slot;
-                // SZNodeLayout.bodyInset is the one term the frame below and rowCenterY share.
+                // The body region sits between header and rows: the preview thumb, exactly
+                // `previewHeight` tall.
                 if SZNodeLayout.previewInset(of: node, previewsEnabled: previewsEnabled) > 0 {
                     previewRegion
-                } else if SZNodeLayout.customInset(of: node) > 0 {
-                    SZCustomCardView(nodeID: node.id,
-                                     bodySize: CGSize(width: SZNodeLayout.width(of: node),
-                                                      height: SZNodeLayout.customInset(of: node)),
-                                     mount: cardProvider?.mount(for: node.id),
-                                     backdropFrame: previewFrame,
-                                     provider: cardProvider)
                 }
                 // The body rows must match SZNodeLayout's geometry exactly (bodyTopPadding above the first
-                // row, rowSpacing between rows) so the overlaid sockets line up with their labels. A
-                // custom card's plumbing inputs (the ports the card itself controls) get no row.
-                // Folded (`.picture`), the rows are simply not built — the body above is untouched, so a
-                // custom card keeps its size and stays live. SZNodeLayout.height drops the same band.
+                // row, rowSpacing between rows) so the overlaid sockets line up with their labels.
+                // Plumbing inputs (the ports the node's controls own) get no row.
+                // Folded (`.picture`), the rows are simply not built. SZNodeLayout.height drops the same band.
                 // Mid-fold the rows keep their full height and the shrinking card clips them (see
                 // the frame below): the card edge wipes across them like a blind. `.identity` is
                 // what holds them intact for that — the default would dissolve them in place.
@@ -174,8 +165,6 @@ struct SZNodeView: View, Equatable {
     /// buttons) is gone — the status pill floating above survives.
     @ViewBuilder
     private var lodTile: some View {
-        // A custom card with a backdrop streams a thumb too — the tile shows it (the card itself
-        // is too small to operate at this zoom).
         if previewsEnabled && node.effectivePreviewPort != nil {
             SZNodePreviewThumb(frame: previewFrame, cornerRadius: SZNodeLayout.cornerRadius)
         } else {
@@ -198,9 +187,11 @@ struct SZNodeView: View, Equatable {
     /// chat with the node's Coding Agent, and the "⋯" for structural actions (split/merge/…).
     private var bottomButtons: some View {
         HStack(spacing: 4) {
+            // First, so it sits in the same place whether or not the card has a plugs pill.
+            if let controlsProvider { SZControlsPill(node: node.id, provider: controlsProvider) }
             // One button for the node's sources: Node.swift, and Card.swift alongside when the node has one.
             if let onOpenSource {
-                let hasCard = cardProvider?.hasCardSource(for: node.id) ?? false
+                let hasCard = controlsProvider?.hasCardSource(for: node.id) ?? false
                 SZCardPillButton(symbol: "curlybraces",
                                  help: hasCard ? "Open Node.swift and Card.swift" : "Open Node.swift",
                                  action: onOpenSource)
@@ -265,13 +256,9 @@ struct SZNodeView: View, Equatable {
             Spacer(minLength: 0)
             if port.type == .texture {
                 let previewing = isPreviewPort(port)
-                // The photo toggle picks the preview body; while a custom card fills that slot the
-                // choice isn't the row's to make (the host refuses it too), so the glyph steps aside.
-                if node.effectiveBodyMode != .custom {
-                    toggleGlyph("photo", active: previewing, port: port.name,
-                                help: previewing ? "Hide preview" : "Preview on the card",
-                                action: onTogglePreview)
-                }
+                toggleGlyph("photo", active: previewing, port: port.name,
+                            help: previewing ? "Hide preview" : "Preview on the card",
+                            action: onTogglePreview)
                 toggleGlyph("display", active: isRenderEndpoint(port), port: port.name,
                             help: isRenderEndpoint(port) ? "Stop showing" : "Show in viewport",
                             action: onToggleDisplay)
@@ -325,9 +312,28 @@ struct SZNodeView: View, Equatable {
 /// A card action pill (file / speech / ⋯) tucked below a node card. Its own hover state so it
 /// brightens under the cursor — view-local, no content-layer re-render.
 /// The under-card capsule button both canvases share (node editor + agent graph).
+/// The pill that opens a node's Controls panel: there only when the node has a `Card.swift`, cyan
+/// while its panel is open (the output row's toggle language). A leaf, so the observable reads
+/// re-render this pill and never the card.
+struct SZControlsPill: View {
+    let node: SZNodeID
+    let provider: any SZControlsProvider
+
+    var body: some View {
+        if provider.hasCardSource(for: node) {
+            let open = provider.controlsOpen(for: node)
+            SZCardPillButton(symbol: "slider.horizontal.3",
+                             help: open ? "Close controls" : "Open controls",
+                             tint: open ? .cyan : nil,
+                             action: { provider.setControlsOpen(node: node, !open) })
+        }
+    }
+}
+
 struct SZCardPillButton: View {
     let symbol: String
     let help: String
+    var tint: Color? = nil
     let action: () -> Void
     @State private var hover = false
 
@@ -338,7 +344,7 @@ struct SZCardPillButton: View {
                 // cut to it, so the pill reads as part of the same motion.
                 .contentTransition(.symbolEffect(.replace))
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(hover ? 1 : 0.75))
+                .foregroundStyle(tint ?? .white.opacity(hover ? 1 : 0.75))
                 .frame(width: 26, height: 22)
                 .background(Capsule().fill(hover ? SZNodeCardStyle.cardHoverFill : SZNodeCardStyle.cardFill))
                 .overlay(Capsule().stroke(.white.opacity(hover ? 0.3 : 0.14), lineWidth: 0.75))

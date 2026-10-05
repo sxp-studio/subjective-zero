@@ -158,40 +158,24 @@ public enum SZNodeBodyMode: String, Codable, Sendable {
     case none
     /// A live thumbnail of one of the node's texture outputs (TouchDesigner's Viewer).
     case preview
-    /// An authored mini-UI — the node's runtime-compiled `Card.swift` — mounted into the body region.
-    case custom
-}
 
-/// A `.custom` body's committed footprint — the region's `cols`/`rows` in grid cells once auto-size or
-/// the user set them (nil = the contract's `card` hints, then the defaults). The card itself is the
-/// node's own `Card.swift`; there is nothing else to name. `pinned`: the user fixed the size — the
-/// auto-measure loop must not override it.
-public struct SZCustomCardRef: Codable, Equatable, Sendable {
-    public var cols: Int?
-    public var rows: Int?
-    public var pinned: Bool?
-    public init(cols: Int? = nil, rows: Int? = nil, pinned: Bool? = nil) {
-        self.cols = cols
-        self.rows = rows
-        self.pinned = pinned
+    /// Projects saved while a node's controls lived on its card carry `custom` here. Reading it as
+    /// the default keeps those projects opening; the controls are in their own panel now.
+    public init(from decoder: Decoder) throws {
+        self = SZNodeBodyMode(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .preview
     }
 }
 
 /// A node card's body: which mode, plus the datum that mode needs. `previewPort` names the texture output a
-/// `.preview` shows (nil = the display-marked/first texture output); `custom` carries a `.custom` body's
-/// committed footprint (nil = defaults). `preview` and `custom` share the one body slot and are mutually
-/// exclusive. `plugs`: false folds the card's port rows away so the body is the card (nil/true = shown) —
-/// a separate axis from `mode`, which picks what fills the body slot.
+/// `.preview` shows (nil = the display-marked/first texture output). `plugs`: false folds the card's port
+/// rows away so the body is the card (nil/true = shown) — a separate axis from `mode`.
 public struct SZNodeBody: Codable, Equatable, Sendable {
     public var mode: SZNodeBodyMode
     public var previewPort: String?
-    public var custom: SZCustomCardRef?
     public var plugs: Bool?
-    public init(mode: SZNodeBodyMode, previewPort: String? = nil, custom: SZCustomCardRef? = nil,
-                plugs: Bool? = nil) {
+    public init(mode: SZNodeBodyMode, previewPort: String? = nil, plugs: Bool? = nil) {
         self.mode = mode
         self.previewPort = previewPort
-        self.custom = custom
         self.plugs = plugs
     }
 }
@@ -210,38 +194,31 @@ public extension SZNode {
     /// The body region this card effectively renders: an explicit `body` pins the choice; `nil` falls
     /// back to the legacy rule (a texture output → auto-preview). Validated against the current
     /// contract — a `.preview` pin on a node whose texture outputs vanished (rebuild, port edit)
-    /// degrades to `.none` instead of reserving a body region nothing can ever fill. A `.custom` pin
-    /// needs no texture output (a knob card drives a float); whether the `Card.swift` behind it
-    /// compiles is the mount's business (the region reserves either way, so geometry never depends
-    /// on a build).
+    /// degrades to `.none` instead of reserving a body region nothing can ever fill.
     var effectiveBodyMode: SZNodeBodyMode {
         guard kind == .generated else { return .none }
-        if body?.mode == .custom { return .custom }
         guard contract?.outputs.contains(where: { $0.type == .texture }) == true else { return .none }
         guard let body else { return .preview }
         return body.mode == .preview ? .preview : .none
     }
 
-    /// The texture output this card's body shows live: for `.preview`, the explicit `previewPort`
-    /// when it still names a texture output on the current contract, else the preferred texture
-    /// output; for `.custom`, the contract's `card.backdrop` port when it names a texture output
-    /// (the thumbnail drawn under the custom card). Nil otherwise — so `nil`/non-nil is the "does this
-    /// node stream a thumb" predicate the preview watch-set keys on; callers never need to consult
-    /// `effectiveBodyMode` separately.
+    /// The texture output this card's body shows live: the explicit `previewPort` when it still
+    /// names a texture output on the current contract, else the preferred texture output. Nil when
+    /// the card shows no preview.
     var effectivePreviewPort: String? {
+        guard effectiveBodyMode == .preview else { return nil }
         let outputs = contract?.outputs ?? []
-        switch effectiveBodyMode {
-        case .preview:
-            if let pinned = body?.previewPort,
-               outputs.contains(where: { $0.name == pinned && $0.type == .texture }) { return pinned }
-            return outputs.preferredTextureOutput?.name
-        case .custom:
-            guard let backdrop = contract?.card?.backdrop,
-                  outputs.contains(where: { $0.name == backdrop && $0.type == .texture }) else { return nil }
-            return backdrop
-        case .none:
-            return nil
-        }
+        if let pinned = body?.previewPort,
+           outputs.contains(where: { $0.name == pinned && $0.type == .texture }) { return pinned }
+        return outputs.preferredTextureOutput?.name
+    }
+
+    /// The texture output drawn under this node's controls (the contract's `card.backdrop`), nil
+    /// when it names none.
+    var controlsBackdropPort: String? {
+        guard let backdrop = contract?.card?.backdrop,
+              contract?.outputs.contains(where: { $0.name == backdrop && $0.type == .texture }) == true else { return nil }
+        return backdrop
     }
 }
 
@@ -323,7 +300,7 @@ public struct SZNode: Codable, Identifiable, Equatable, Sendable {
     /// copy look edited: the live hash would be of the other platform's source.
     public var copiedTarget: SZProjectTarget?
 
-    /// What the card renders between header and rows (preview thumbnail / the node's custom card / nothing).
+    /// What the card renders between header and rows (preview thumbnail / nothing).
     /// `nil` = unset; the editor applies its legacy auto-preview fallback. Presentation-only: never affects
     /// the render graph or a rebuild.
     public var body: SZNodeBody?
@@ -657,6 +634,18 @@ public struct SZPoppedOutPanel: Codable, Equatable, Sendable {
     }
 }
 
+/// An open controls tile and the node whose controls it shows. Per machine like the layout; a
+/// record whose node is not in the open project is dropped when that project loads.
+public struct SZControlsPanelRecord: Codable, Equatable, Sendable {
+    public var panel: SZPanelID
+    public var node: SZNodeID
+
+    public init(panel: SZPanelID, node: SZNodeID) {
+        self.panel = panel
+        self.node = node
+    }
+}
+
 /// Sticky recording settings (the Recording Options sheet + framing overlay). Every field is
 /// optional so any older file decodes; unknown raw values degrade to defaults at resolution.
 public struct SZRecordPrefs: Codable, Equatable, Sendable {
@@ -746,6 +735,8 @@ public struct SZAppState: Codable, Equatable, Sendable {
     /// relaunch as part of the workspace arrangement. Optional for the same decode-compatibility
     /// reason; nil means none popped out.
     public var poppedOutPanels: [SZPoppedOutPanel]?
+    /// Which node each open controls tile belongs to.
+    public var controlsPanels: [SZControlsPanelRecord]?
     /// Saved routing profiles (AI Settings ▸ Routing). Stored raw, validated at resolution like
     /// every preference. Optional for the same decode-compatibility reason; nil means none saved.
     public var routingProfiles: [SZRoutingProfile]?
@@ -803,6 +794,7 @@ public struct SZAppState: Codable, Equatable, Sendable {
         telemetryEnabled: Bool? = nil,
         showTurnBreakdown: Bool? = nil,
         poppedOutPanels: [SZPoppedOutPanel]? = nil,
+        controlsPanels: [SZControlsPanelRecord]? = nil,
         routingProfiles: [SZRoutingProfile]? = nil,
         activeRoutingProfileName: String? = nil,
         routingSeededStarterNames: [String]? = nil,
@@ -833,6 +825,7 @@ public struct SZAppState: Codable, Equatable, Sendable {
         self.telemetryEnabled = telemetryEnabled
         self.showTurnBreakdown = showTurnBreakdown
         self.poppedOutPanels = poppedOutPanels
+        self.controlsPanels = controlsPanels
         self.routingProfiles = routingProfiles
         self.activeRoutingProfileName = activeRoutingProfileName
         self.routingSeededStarterNames = routingSeededStarterNames

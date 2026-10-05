@@ -16,7 +16,7 @@ MyProject.subz/
 │  ├─ n1/
 │  │  ├─ node-contract.json
 │  │  ├─ Node.swift          // the Mac source; Node.js sits beside it once built for the browser
-│  │  └─ Card.swift          // optional: the node's custom card (see below); Mac projects only
+│  │  └─ Card.swift          // optional: the node's controls (see below); Mac projects only
 │  └─ n2/
 │     ├─ node-contract.json
 │     └─ Node.swift
@@ -106,10 +106,8 @@ enforcement. Illustrative shape:
 - `display: true` on a texture output marks it as the current render endpoint candidate.
 - **`ui`** is an object `{ "kind", "min"?, "max"?, "step"?, "fileTypes"? }` - `kind` ∈ `slider · field · colorWell · toggle · dropdown · filePicker`. `fileTypes` belongs to `filePicker` alone: the filename extensions the port accepts, lowercased and without a dot (`["mlpackage", "mlmodelc"]`). Declaring them does two things - the chooser offers only those files, and the host can say "that is a `.mlmodel`, this port takes `.mlpackage`" instead of the node quietly rendering black. One of them may name a *package* (a folder the Finder shows as one file); the match is on the extension, so it works whether or not anything on this Mac has registered that type. Leaving `fileTypes` out means any file. **`default`** is a *tagged* object `{ "type", "value" }` matching the port's type (e.g. `{"type":"float","value":1.0}`, `{"type":"colorRGB","value":[1,0,0]}`, `{"type":"enum","value":"warm"}`) - never a bare value. An `enum` also carries `options` as positional pairs `[["Label","value"], …]`. The complete per-type table (every `default`/`ui`/runtime read) is the canonical `node-contract` agent doc (`agent_docs_read`), kept in sync with `SZContract.swift`.
 
-- **`card`** (optional) declares the node's custom card: `{ "cols"?, "rows"?, "backdrop"?, "plumbing"? }`
-  - a minimum width in grid columns, the region's default height in rows, the texture output the
-  host draws live under the card, and the inputs the card owns (their generated rows step aside
-  while the card shows). Hints only - the card itself is `Card.swift`, below.
+- **`card`** (optional) tells the host about the node's controls (`Card.swift`): see
+  [Controls](#controls-cardswift).
 
 ## Controller nodes and derived bindings
 
@@ -127,29 +125,39 @@ not raise a rebuild. **Learn** reads the node's `lastEvent` (`[seq, value01]`) +
 commits through `SZHost.commitBinding` — reached by the `binding_*` MCP tools and by the controller
 card's `learn_arm` / `learn_commit` / `remove_binding` verbs.
 
-## Custom card (`Card.swift`)
+## Controls (`Card.swift`)
 
-A generated node MAY ship a **custom card**: a small SwiftUI view, compiled at runtime exactly like
-`Node.swift`, mounted as a **region** of the node card between the header and the generated port
-rows - where the live preview would sit. Everything else stays system-generated from the contract:
-header, input rows (control + socket), output rows (monitor toggle + socket). A card is for
-interactions the rows can't express - dragging corner handles over the output (the built-in
-`corner-pin` projection-mapping node), an XY pad, a curve - never for restyling a slider.
+A generated node MAY ship **controls**: a SwiftUI view, compiled at runtime like `Node.swift` and
+shown in a panel of its own, the node's [Controls panel](UI.md#controls-panel). They are for
+interactions the rows can't express, such as dragging corner handles over the output (the built-in
+`corner-pin`), an XY pad or a curve. They are never for restyling a slider. They live in a panel
+because a card is small and is itself dragged, so a handle inside it fights the node.
 
-- **Model:** the node's `body` is `none | preview | custom` (graph state, persisted like `position`);
-  `custom` is only accepted when `Card.swift` exists on disk. Right-click → **Show Custom Card /
-  Hide Custom Card** flips it; `ui_set_node_body` is the same edit from MCP. The file stays either way.
-- **Data flow:** the card reads a scoped snapshot of its node (contract, current input values,
-  connected inputs, render size) and, for nodes with float/floatArray outputs, a lossy ~30 Hz
-  telemetry stream. It writes through two verbs only - `live` (per-gesture-tick, unpersisted) and
-  `commit` (on release, persisted) - which land on the same input-default path a slider drag uses.
-  Cards never see the graph, other nodes, or Metal.
-- **Who writes it:** the user (right-click → **New Custom Card…** scaffolds a starter and opens it;
-  saving hot-reloads, a red edit keeps the last good build mounted with a warning chip) or an agent
-  (`agent_write_node_staged { card }`, compile-checked with the node; the first promoted card turns
-  the body on). Agents are told cards are **off by default** - a Director-level call, made only when
-  the user asks for custom UI or the interaction has no row equivalent. The authoring contract is
-  the `card-abi` agent doc; the runtime side is in [RUNTIME.md](RUNTIME.md#custom-cards).
+- **The node card is unchanged by them.** It stays generated from the contract: header, preview,
+  rows. Inputs the controls own (`card.plumbing`) get no row; they stay wirable, and a wire into
+  one lands on the left edge of the card's body.
+- **The `card` block** in the contract is `{ "backdrop"?, "overscan"?, "plumbing"? }`. `backdrop`
+  names the texture output drawn live under the controls. `overscan` leaves room around that
+  picture, as a fraction of its size per side, so a handle can be dragged past the frame
+  (corner-pin uses 0.25).
+- **Data flow:** the controls read a snapshot of their node (contract, input values, wired inputs,
+  render size, panel size, where the picture sits) and a lossy ~30 Hz stream of its float outputs.
+  They write through two verbs: `live` on every drag tick (not saved) and `commit` on release
+  (saved). Both land on the path a slider drag uses. Controls never see the graph, other nodes or
+  Metal.
+- **Build:** every node with a `Card.swift` is compiled when the project loads, so its panel opens
+  without waiting. Saving the file hot-reloads it; a compile error keeps the last good build
+  mounted and shows a warning chip.
+- **Who writes it:** the user (right-click → **New Controls…** scaffolds a starter, opens the panel
+  and the file) or an agent (`agent_write_node_staged { card }`, compile-checked with the node; the
+  first one promoted opens the panel). Agents know the file as the node's "custom card" and are
+  told it is off by default: only when the user asks for custom UI or no row can express the
+  interaction. Their authoring reference is the `card-abi` agent doc; the runtime side is
+  [RUNTIME.md](RUNTIME.md#controls).
+- **A copy keeps its own file.** `Card.swift` is copied into the project when a library node is
+  placed, so a node placed earlier keeps the controls it was placed with.
+- **What is not in the graph:** which panels are open. That is per-machine app state, like the
+  rest of the layout.
 
 ## I/O types and their UI
 

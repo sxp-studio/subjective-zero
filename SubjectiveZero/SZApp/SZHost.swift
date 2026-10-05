@@ -267,6 +267,14 @@ final class SZHost {
         return map
     }()
 
+    /// Which node each open Controls tile belongs to (SZHost+Controls.swift). Per machine, beside
+    /// the layout that holds the tiles.
+    internal(set) var controlsPanels: [SZPanelID: SZNodeID] = {
+        var map: [SZPanelID: SZNodeID] = [:]
+        for record in SZAppStateIO.load()?.controlsPanels ?? [] { map[record.panel] = record.node }
+        return map
+    }()
+
     /// The pop-out windows' manager (windows, delegates, drag-to-dock tracking). Not observable
     /// state — the observable truths are `panelLayout` + `poppedOutPanels` + the candidate below.
     @ObservationIgnored let popoutManager = SZPopoutWindowManager()
@@ -310,7 +318,7 @@ final class SZHost {
     // Per-node live-preview thumbs (stable observable boxes the cards hold uncompared refs to) and
     // the watch-set plumbing feeding them — all event-driven, see SZHost+NodePreviews.swift.
     let previewFrames = SZNodePreviewFrames()
-    /// Custom-card mounts — see `cardHost` (SZHost+NodeBody.swift), created on first access. The
+    /// Controls mounts — see `cardHost` (SZHost+NodeBody.swift), created on first access. The
     /// controller is @Observable itself; the host only holds it.
     @ObservationIgnored var cardHostStorage: SZCardHostController?
     /// The armed binding-learn session (at most one — learn is a focused human gesture), see
@@ -1227,12 +1235,6 @@ final class SZHost {
             project.graph.nodes[i].buildStamp = SZBuildStamp(
                 portSurface: project.graph.nodes[i].contract?.portSurface ?? [],
                 prompt: dispatchPrompts[id] ?? project.graph.nodes[i].prompt)
-            // First card for this node → show it (an explicit `.none` the user chose earlier stands;
-            // nil / auto-preview flips to custom). Part of the promote's own store write — it is the
-            // run's work, so it does not go through the user/agent fence like `applyNodeBody` would.
-            if cardArrived, project.graph.nodes[i].body?.mode != SZNodeBodyMode.none {   // (`.none` alone would mean nil)
-                project.graph.nodes[i].body = SZNodeBody(mode: .custom, custom: SZCustomCardRef())
-            }
         }
 
         // Persist project.json + per-node contracts, then hot-reload.
@@ -1250,7 +1252,7 @@ final class SZHost {
             try reloadBackendGraph(at: projectURL)
         }
         watchNodeSources(in: projectURL)          // a newly-generated node becomes hot-reloadable
-        if cardArrived { refreshPreviewStream() } // the card host mounts the body flipped above
+        if cardArrived { openControls(node: id) } // first controls for this node: show them
         clearTransientAgentStateAfterPromote(id)  // a green compile outranks any earlier utterance
         classifyRebuild(node: id)                 // re-audit the promoted source: mismatch is derived, never latched
         activeRun(holding: id)?.promoted.insert(id)   // that run's success evidence
@@ -1350,15 +1352,11 @@ final class SZHost {
         let live = SZProjectIO.nodeFolderURL(projectURL: projectURL, nodeID: node.id)
         try fm.createDirectory(at: live, withIntermediateDirectories: true)
         try bytes.write(to: live.appending(path: placeTarget.sourceFileName))
-        // A node that ships a custom card copies it along (cards are native only). A contract that
-        // declares a `card` block lands with the card on — it is the node's face (corner-pin's handles
-        // over the output, a controller's learn strips); a Card.swift with no `card` block is an optional
-        // control surface on an existing effect: the node keeps its familiar auto-preview and the card
-        // waits in the context menu ("Show Custom Card"). A duplicate keeps the original's choice.
+        // A node that ships controls copies its Card.swift along (native only). The card shows
+        // its usual preview; the controls open from its pill.
         let hasCard = fm.fileExists(atPath: cardURL.path)
         if projectTarget == .native, hasCard {
             try fm.copyItem(at: cardURL, to: SZProjectIO.cardSourceURL(projectURL: projectURL, nodeID: node.id))
-            if case .library = ref, contract.card != nil { node.body = SZNodeBody(mode: .custom, custom: SZCustomCardRef()) }
         }
         // A card is SwiftUI, so a browser project gets the node without it. Say so: the node still
         // works and still previews, and silently losing its face is the kind of thing people spend

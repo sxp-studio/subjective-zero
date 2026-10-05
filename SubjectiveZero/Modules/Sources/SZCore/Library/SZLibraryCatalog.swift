@@ -83,7 +83,7 @@ public struct SZLibraryIndexEntry: Codable, Equatable, Sendable {
     /// Where this node can never run, from its contract: target raw value to the reason, in words
     /// for a person. Absent for almost every node (`SZLibraryPortability`).
     public var unsupported: [String: String]?
-    /// The node ships a `Card.swift` — a custom card mounted as its body — worth reading as the
+    /// The node ships a `Card.swift` — its controls, shown in a panel of their own — worth reading as the
     /// reference for authoring one. Derived from the folder (file presence), never curated.
     public var card: Bool?
 

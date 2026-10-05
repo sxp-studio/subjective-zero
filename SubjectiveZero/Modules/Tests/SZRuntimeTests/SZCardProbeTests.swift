@@ -212,12 +212,9 @@ private func probeWorkDir(_ name: String) throws -> URL {
     let (ref, view) = try mounted(module, verbs: SZCardVerbs(
         live: { port, values in events.list.append("live \(port) \(values)") },
         commit: { port, values in events.list.append("commit \(port) \(values)") },
-        size: { height in events.list.append("size \(height)") },
         call: { tool, args in events.list.append("call \(tool) \(args)") }))
     _ = try renderCenterColor(view)   // settle the initial render
-    // The root wrapper self-reports size on first layout — the card's own verbs must NOT have
-    // fired yet.
-    #expect(events.list.contains { $0.hasPrefix("size") })
+    // Nothing fires until the card's own controls do.
     #expect(!events.list.contains { $0.hasPrefix("live") || $0.hasPrefix("commit") })
 
     print("[card-probe] phase=verbs-emit")

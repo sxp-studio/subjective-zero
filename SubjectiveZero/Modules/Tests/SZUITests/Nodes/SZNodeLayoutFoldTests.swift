@@ -33,17 +33,6 @@ private func bodylessNode() -> SZNode {
            position: SZPoint(x: 0, y: 0))
 }
 
-/// A knob card: a custom card with NO backdrop, so it has no preview of its own.
-private func knobCardNode() -> SZNode {
-    SZNode(kind: .generated, title: "Knob",
-           contract: SZNodeContract(title: "Knob", sfSymbol: "s", summary: "",
-                                    inputs: [SZPort(name: "value", type: .float)],
-                                    outputs: [SZPort(name: "out", type: .float)],
-                                    card: SZCardHints(cols: 6, rows: 4)),
-           position: SZPoint(x: 0, y: 0),
-           body: SZNodeBody(mode: .custom, custom: SZCustomCardRef(rows: 4)))
-}
-
 private let on = SZLayoutProbe(previewsEnabled: true)
 private let off = SZLayoutProbe(previewsEnabled: false)
 
@@ -146,14 +135,6 @@ private let off = SZLayoutProbe(previewsEnabled: false)
         #expect(on.showsPlugs(of: pinned))
         #expect(on.height(of: pinned) == on.height(of: bare))
         #expect(on.foldDelta(of: pinned) == 0)
-    }
-
-    @Test func aCustomCardWithNoBackdropStillFolds() {
-        let knob = knobCardNode()
-        #expect(on.canFoldPlugs(knob))          // the card IS the body, no preview needed
-        #expect(knob.effectivePreviewPort == nil)
-        // 40 + 4 + 96 (4 rows of card) + 4
-        #expect(on.height(of: folded(knob)) == 144)
     }
 
     // MARK: - The tier

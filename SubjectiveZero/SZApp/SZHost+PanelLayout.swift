@@ -14,6 +14,7 @@ extension SZHost {
     /// observable state, so SwiftUI surfaces re-title automatically; pop-out window titles are
     /// pushed by syncViewportDriver (same triggers: every live-set change).
     func panelTitle(_ id: SZPanelID) -> String {
+        if id.kind == .controls { return controlsPanelTitle(id) }
         let title = SZPanelID.displayTitles(for: panelLayout.root.leafIDs + poppedOutPanels.keys)[id]
             ?? id.displayName
         // the header names the platform once there is another one to confuse it with: a web project's
@@ -73,6 +74,7 @@ extension SZHost {
         panelLayout.normalize()
         persistAppState()
         syncViewportDriver()
+        forgetControlsPanel(id)
     }
 
     /// Reopen a panel at its remembered spot (View menu, HUD chat icon, `ui_send_chat`…). Idempotent.
@@ -82,6 +84,8 @@ extension SZHost {
             dockPanel(id)
             return
         }
+        // A Controls tile opens from its node (`openControls`), never bare.
+        guard id.kind != .controls || controlsPanels[id] != nil else { return }
         maximizedPanel = nil   // any structural edit exits maximize
         panelLayout.insertPanel(id)
         panelLayout.normalize()
@@ -153,6 +157,9 @@ extension SZHost {
                                              showTurnBreakdown: showTurnBreakdown,
                                              poppedOutPanels: poppedOutPanels.isEmpty
                                                 ? nil : poppedOutPanels.values.sorted { $0.panel < $1.panel },
+                                             controlsPanels: controlsPanels.isEmpty
+                                                ? nil : controlsPanels.sorted { $0.key < $1.key }
+                                                    .map { SZControlsPanelRecord(panel: $0.key, node: $0.value) },
                                              routingProfiles: routingProfiles.isEmpty
                                                 ? nil : routingProfiles,
                                              activeRoutingProfileName: activeRoutingProfileName,

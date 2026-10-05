@@ -34,11 +34,11 @@ Convert the incoming camera texture to grayscale (per-pixel luminance).
 
 ## Custom cards — off by default
 
-A node MAY ship a `Card.swift`: a small SwiftUI view mounted between the node's header and its
-generated port rows. **Do not ship one unless the node's prompt (or your instruction) asks for a
+A node MAY ship a `Card.swift`: a SwiftUI view shown in the node's own Controls panel, beside the
+generated port rows on its card. **Do not ship one unless the node's prompt (or your instruction) asks for a
 custom card / custom UI, or the interaction has no row equivalent** — dragging handles or a pad over
 the output, a curve, a meter over an array the node emits. Sliders, dropdowns, colors, toggles come
-free from the contract's rows; a card that rebuilds them is noise the user has to hide. If (and only
+free from the contract's rows; a card that rebuilds them is noise. If (and only
 if) one is called for: read `agent_docs_read { "topic": "card-abi" }` first, study the built-in
 reference (`agent_library_source { "node": "corner-pin", "file": "Card.swift" }`), list the inputs the
 card takes over under the contract's `card.plumbing`, and pass the file as `card` in step 1 — a red

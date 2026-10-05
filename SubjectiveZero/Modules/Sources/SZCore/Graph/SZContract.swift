@@ -272,25 +272,20 @@ public enum SZEntitlement: String, Codable, Sendable {
     case screenRecording
 }
 
-/// How a node's custom card (its `Card.swift`, when it ships one) wants to be mounted — the contract's
-/// `"card"` block. All optional: `cols`/`rows` seed the card-body footprint in grid cells the first time
-/// the card is shown (the body ref in the graph then owns them); `backdrop` names a texture output the
-/// host draws as a live thumbnail under the card, so overlay controls (corner handles, crops) can map onto
-/// the rendered image. `plumbing` names input ports the card owns (its handles/knobs write them): while
-/// the card is shown their generated rows — control and socket — step aside, so a value is never
-/// presented twice; they stay settable over MCP and come back when the user flips to rows. Declared
-/// here — not in a second manifest — because the contract is the one file a card author already
-/// writes; the runtime never reads it.
+/// What the host needs to know about a node's controls (its `Card.swift`) — the contract's `"card"`
+/// block, all optional. `backdrop` names a texture output the host draws live under the controls,
+/// so overlay handles map onto the rendered image; `overscan` leaves room around that picture, as a
+/// fraction of its size on each side, for handles dragged past the frame. `plumbing` names input ports the controls own:
+/// their generated rows stay off the node card, so a value is never presented twice; they stay
+/// wirable and settable over MCP. The runtime never reads it.
 public struct SZCardHints: Codable, Equatable, Sendable {
-    public var cols: Int?
-    public var rows: Int?
     public var backdrop: String?
+    public var overscan: Double?
     public var plumbing: [String]?
 
-    public init(cols: Int? = nil, rows: Int? = nil, backdrop: String? = nil, plumbing: [String]? = nil) {
-        self.cols = cols
-        self.rows = rows
+    public init(backdrop: String? = nil, overscan: Double? = nil, plumbing: [String]? = nil) {
         self.backdrop = backdrop
+        self.overscan = overscan
         self.plumbing = plumbing
     }
 }
@@ -304,7 +299,7 @@ public struct SZNodeContract: Codable, Equatable, Sendable {
     public var inputs: [SZPort]
     public var outputs: [SZPort]
     public var permissions: [SZEntitlement]?   // nil/omitted == none
-    public var card: SZCardHints?              // nil/omitted == no mount hints (a Card.swift may still ship)
+    public var card: SZCardHints?              // nil/omitted == no hints (a Card.swift may still ship)
     /// Where this node can never run, by `SZProjectTarget` raw value, each with the reason in plain
     /// words: `{"web": "A browser can't receive OSC over UDP."}`. Absent for almost every node.
     ///

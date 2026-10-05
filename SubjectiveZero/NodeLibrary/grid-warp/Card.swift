@@ -1,14 +1,14 @@
-// Grid Warp card — sixteen draggable control points over the node's live output, with the mesh
-// curves drawn through them. The host draws the output thumbnail under the card (contract
-// `card.backdrop`); `state.backdrop` is that rect in card-body points, so a point at normalized
-// (x, y) sits at backdrop.origin + (x·w, y·h) and a drag maps straight back. The band below the
-// thumb carries a readout of the point in hand and Reset.
+// Grid Warp controls — sixteen draggable control points over the node's live output, with the
+// mesh curves drawn through them, shown in the node's Controls panel. The host draws the output
+// under them (contract `card.backdrop`); `state.backdrop` is that rect in panel points, so a point
+// at normalized (x, y) sits at backdrop.origin + (x·w, y·h) and a drag maps straight back. The band
+// below the picture carries a readout of the point in hand and Reset.
 //
 // Gesture contract: `state.live(port, [x, y])` on every drag tick (the render follows the hand),
 // ONE `state.commit(port, [x, y])` on release (the value persists). Points show the committed
 // snapshot except while the hand owns them (a local drag value wins until the commit lands).
 //
-// The curves use the same clamped Catmull-Rom as Node.swift's vertex stage, so what the card draws
+// The curves use the same clamped Catmull-Rom as Node.swift's vertex stage, so what the panel draws
 // is where the image actually goes — a straight control net would disagree with it under any real warp.
 import SwiftUI
 
@@ -20,7 +20,7 @@ struct GridWarpCard: View {
     @State private var focused: String = "p00"
 
     private static let ports = (0..<4).flatMap { r in (0..<4).map { c in "p\(r)\(c)" } }
-    private static let handleRadius: CGFloat = 4.5
+    private static let handleRadius: CGFloat = 7
     private static let range: ClosedRange<CGFloat> = -0.25...1.25
     /// Samples per mesh curve. Enough that a hard pull reads as a curve, not a chain of segments.
     private static let samples = 24
@@ -28,7 +28,7 @@ struct GridWarpCard: View {
     private static let dim = Color(white: 0.5)
 
     var body: some View {
-        let body = state.bodySize ?? CGSize(width: 288, height: 192)
+        let body = state.bodySize ?? CGSize(width: 480, height: 360)
         let frame = state.backdrop ?? fallbackFrame(body)
         let net = Self.ports.map { point(of: $0) }
         ZStack(alignment: .topLeading) {
@@ -40,7 +40,7 @@ struct GridWarpCard: View {
                     for p in line.dropFirst() { path.addLine(to: place(p, in: frame)) }
                 }
             }
-            .stroke(Self.accent.opacity(0.7), style: StrokeStyle(lineWidth: 0.75))
+            .stroke(Self.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1))
             .allowsHitTesting(false)
             ForEach(Array(Self.ports.enumerated()), id: \.element) { index, port in
                 handle(port: port).position(place(net[index], in: frame))
@@ -58,15 +58,15 @@ struct GridWarpCard: View {
         return HStack(spacing: 8) {
             if unwired {
                 Image(systemName: "cable.connector.slash")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                 Text("wire a texture into input")
-                    .font(.system(size: 9))
+                    .font(.system(size: 12))
             } else {
                 Text(focused)
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Self.accent)
                 Text(String(format: "%.3f  %.3f", n.x, n.y))
-                    .font(.system(size: 9, design: .monospaced))
+                    .font(.system(size: 12, design: .monospaced))
             }
             Spacer(minLength: 0)
             Button {
@@ -74,20 +74,20 @@ struct GridWarpCard: View {
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                     Text("Reset")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
                 .background(Color.white.opacity(0.08), in: Capsule())
             }
             .buttonStyle(.plain)
             .help("Flatten the mesh back to the full frame")
         }
         .foregroundStyle(Self.dim)
-        .frame(width: body.width - 16)
-        .position(x: body.width / 2, y: body.height - 6 - 10)   // centered in the footer band under the plate
+        .frame(width: max(0, body.width - 32))
+        .position(x: body.width / 2, y: body.height - 10 - 14)   // centered in the footer band under the picture
     }
 
     // MARK: - handles
@@ -96,12 +96,12 @@ struct GridWarpCard: View {
         let wired = state.connectedInputs.contains(port)
         let live = dragging[port] != nil
         let corner = ["p00", "p03", "p30", "p33"].contains(port)
-        let r = Self.handleRadius + (corner ? 1.5 : 0)   // the four corners are the ones people grab first
+        let r = Self.handleRadius + (corner ? 2 : 0)   // the four corners are the ones people grab first
         return Circle()
             .fill(wired ? Color(white: 0.35) : (live ? Color(red: 0.55, green: 0.85, blue: 1.0) : Self.accent))
             .frame(width: r * 2, height: r * 2)
             .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 1))
-            .frame(width: 20, height: 20)   // a bigger hit target than the dot
+            .frame(width: 30, height: 30)   // a bigger hit target than the dot
             .contentShape(Circle())
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .named("sz-card-body"))
@@ -173,17 +173,17 @@ struct GridWarpCard: View {
     }
 
     private func normalized(_ location: CGPoint) -> CGPoint {
-        let frame = state.backdrop ?? fallbackFrame(state.bodySize ?? CGSize(width: 288, height: 192))
+        let frame = state.backdrop ?? fallbackFrame(state.bodySize ?? CGSize(width: 480, height: 360))
         guard frame.width > 0, frame.height > 0 else { return .zero }
         let x = ((location.x - frame.minX) / frame.width).clamped(to: Self.range)
         let y = ((location.y - frame.minY) / frame.height).clamped(to: Self.range)
         return CGPoint(x: x, y: y)
     }
 
-    /// Without a host backdrop (previews off), stage the points where the thumb would sit:
-    /// 8pt margins, then an 8pt gap, a 20pt footer band and 6pt bottom breathing.
+    /// Without a host backdrop, stage the points where the picture would sit: 16pt margins,
+    /// then a 10pt gap, a 28pt footer band and 10pt bottom breathing.
     private func fallbackFrame(_ body: CGSize) -> CGRect {
-        CGRect(x: 8, y: 8, width: body.width - 16, height: body.height - 8 - 8 - 20 - 6)
+        CGRect(x: 16, y: 16, width: max(1, body.width - 32), height: max(1, body.height - 16 - 10 - 28 - 10))
     }
 
     /// Where a point sits on the flat mesh, from its name.

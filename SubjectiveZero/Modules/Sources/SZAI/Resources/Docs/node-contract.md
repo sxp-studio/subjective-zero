@@ -14,14 +14,14 @@ rejects it (`{ok:false, errors}`) — it is never silently dropped.
   "inputs":  [ <port>, ... ],
   "outputs": [ <port>, ... ],
   "permissions": [ "camera" ],       // optional; omit if none. Valid values: "camera", "microphone", "screenRecording".
-  "card": { "cols": 12, "rows": 8, "backdrop": "output" }   // optional; ONLY if the node ships a Card.swift
+  "card": { "backdrop": "output" }   // optional; ONLY if the node ships a Card.swift
 }
 ```
 
-`card` (all fields optional) hints how the node's custom card mounts: `cols`/`rows` = its footprint in
-grid cells (defaults 9 × 8), `backdrop` = a texture OUTPUT drawn live inside the card region (the region
-then follows the render aspect), `plumbing` = inputs the card owns (their generated rows step aside while
-the card shows). Omit the block entirely for a node without a `Card.swift`. See `agent_docs_read { "topic": "card-abi" }`.
+`card` (all fields optional) tells the host about the node's custom card, which is shown in the node's
+Controls panel: `backdrop` = a texture OUTPUT drawn live under the card, `overscan` = room left around that picture
+(a fraction of its size per side, for handles dragged past the frame), `plumbing` = inputs the card
+owns (they get no generated row on the node card). Omit the block entirely for a node without a `Card.swift`. See `agent_docs_read { "topic": "card-abi" }`.
 
 ## A port
 

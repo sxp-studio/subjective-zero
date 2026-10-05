@@ -429,7 +429,7 @@ public struct SZLibraryPanel: View {
                        : "Doesn't run \(target.placeName) yet, and no agent is set up to port it.")
         }
         out += item.permissions.map(permissionWords)
-        if item.hasCard { out.append("Ships a custom card") }
+        if item.hasCard { out.append("Has its own controls") }
         if item.source != .builtIn { out.append("From \(item.sourceName)") }
         return out
     }

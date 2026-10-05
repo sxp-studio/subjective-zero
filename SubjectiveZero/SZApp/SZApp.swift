@@ -533,7 +533,7 @@ struct SZApp: App {
             }
             CommandGroup(after: .sidebar) {
                 Divider()
-                ForEach(Array(SZPanelKind.availableCases.enumerated()), id: \.element) { index, kind in
+                ForEach(Array(SZPanelKind.availableCases.filter(\.hasMenuToggle).enumerated()), id: \.element) { index, kind in
                     Toggle(kind.displayName, isOn: panelVisibilityBinding(kind))
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option])
                 }
@@ -788,7 +788,7 @@ struct SZApp: App {
         Menu("View") {
             // availableCases, like the menu bar — the Profiler toggle must not surface in a
             // release build's gear menu either.
-            ForEach(Array(SZPanelKind.availableCases.enumerated()), id: \.element) { _, kind in
+            ForEach(Array(SZPanelKind.availableCases.filter(\.hasMenuToggle).enumerated()), id: \.element) { _, kind in
                 Toggle(kind.displayName, isOn: panelVisibilityBinding(kind))
             }
             Divider()
@@ -1009,7 +1009,7 @@ struct SZApp: App {
                               showMiniMap: host.showMiniMap,
                               livePreviews: host.livePreviews && host.capabilities.streamsPreviews,
                               previewFrames: host.previewFrames,
-                              cardProvider: host.cardHost,
+                              controlsProvider: host.cardHost,
                               onVisibleNodesChanged: { host.setVisiblePreviewNodes($0) },
                               cameraCommand: host.cameraCommand,
                               selectedNodeID: $selectedNodeID,
@@ -1121,6 +1121,15 @@ struct SZApp: App {
                 .environment(\.szViewTurnPrompt, viewTurnPromptAction)
                 .environment(\.szHeldPromptTurnIDs, host.heldPromptIDs)
                 .environment(\.szViewTurnTokens, viewTurnTokensAction)
+        case .controls:
+            // One node's controls. A tile whose owner is not known yet (a relaunch, before the
+            // project loads) stays empty until `syncControlsPanels` settles it.
+            if let node = host.controlsPanels[id] {
+                SZControlsPanel(nodeID: node, mount: host.cardHost.mount(for: node),
+                                backdropFrame: host.previewFrames.frame(for: node),
+                                provider: host.cardHost)
+                    .id(node)
+            }
         case .agentGraph:
             // How you read what the agents actually did: the pack library's plans and the
             // runs records, all plain values + closures (SZUI never sees SZAI).

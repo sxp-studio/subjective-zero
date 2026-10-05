@@ -44,7 +44,7 @@ private let meshPorts = (0..<4).flatMap { r in (0..<4).map { c in "p\(r)\(c)" } 
     #expect(contract.outputs.first?.type == .texture)
     #expect(contract.outputs.first?.display == true)
     // The card mount hints: footprint + the output drawn under the points, which the card owns.
-    #expect(contract.card == SZCardHints(cols: 10, rows: 8, backdrop: "output", plumbing: meshPorts))
+    #expect(contract.card == SZCardHints(backdrop: "output", overscan: 0.25, plumbing: meshPorts))
     #expect(FileManager.default.fileExists(atPath: gridWarpDir.appending(path: "Card.swift").path))
 }
 

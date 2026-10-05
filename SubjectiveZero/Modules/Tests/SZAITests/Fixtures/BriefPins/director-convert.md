@@ -202,10 +202,10 @@ nodes do not each carry their own mask, fit or crop ports.
 ```
 
 ### Custom cards — a decision you make, rarely
-A node can ship a **custom card**: a small custom UI mounted inside its node card (draggable corner
-handles over the output, an XY pad, a curve, a meter over an array it emits). Its generated rows —
+A node can ship a **custom card**: a custom UI of its own, shown in a Controls panel the user opens
+from the node (draggable corner handles over the output, an XY pad, a curve, a meter over an array it emits). Its generated rows —
 sliders, dropdowns, colors — are the default and cost nothing, so a card is the exception: call for one
-ONLY when the user asks for custom UI / on-canvas controls, or when the interaction has no row
+ONLY when the user asks for custom UI / its own controls, or when the interaction has no row
 equivalent (placing points or regions over the picture by hand). When you do, say so in the node's
 `prompt` in plain words ("ships a custom card: drag the four corners over the output"); the Coding
 Agent ships one only when the prompt asks. Never call for a card just to restyle sliders. Projection
