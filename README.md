@@ -111,7 +111,7 @@ welcome screen. Every event is listed in [`docs/PRIVACY.md`](docs/PRIVACY.md).
 AGPL-3.0 ([`LICENSE`](LICENSE)). What you make with SubZ is yours and is not covered by it, under
 a section 7 exception spelled out in [`NOTICE`](NOTICE), so paid professional work needs no
 separate licence. Embedding SubZ's own code in a closed-source product or running a modified
-version as a hosted service needs a commercial one: subz@sxp.studio. "Subjective Zero", "SubZ",
+version as a hosted service needs a commercial one: contact@sxp.studio. "Subjective Zero", "SubZ",
 "sxp.studio" and the logos are trademarks of SXP Studio EURL, so forks are welcome but please give
 yours its own name.
 

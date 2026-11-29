@@ -10,7 +10,7 @@ extension SZHost {
         static let website = URL(string: "https://sxp.studio/subjective-zero")!
         static let github = URL(string: "https://github.com/sxp-studio/subjective-zero")!
         static let discord = URL(string: "https://discord.gg/Y3JZxpXExs")!
-        static let feedbackEmail = "subz@sxp.studio"
+        static let feedbackEmail = "support@sxp.studio"
         // The download page carries the telemetry disclaimer (what's sent, with a sample payload).
         static let privacyInfo = URL(string: "https://sxp.studio/subjective-zero/download")!
     }
