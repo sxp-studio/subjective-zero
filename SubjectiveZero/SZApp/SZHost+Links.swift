@@ -29,7 +29,7 @@ extension SZHost {
 
     /// Compose a feedback email (default mail client) with a pre-filled subject.
     func sendFeedbackEmail() {
-        let subject = "SubjectiveZero Feedback"
+        let subject = "[Subjective Zero] Feedback"
             .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         guard let url = URL(string: "mailto:\(SZLinks.feedbackEmail)?subject=\(subject)") else { return }
         NSWorkspace.shared.open(url)
